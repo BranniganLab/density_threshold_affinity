@@ -16,9 +16,11 @@ maintainer needs to understand; it should not merely restate the implementation.
 - **Be specific.** Name the relevant file, parameter, object, output, unit, or
   condition. Replace vague phrases such as “works as expected” with an
   observable result.
-- **Be concise.** Include the smallest explanation that lets the reader use,
-  debug, or extend the feature. Remove historical detail that does not affect
-  current behavior.
+- **Write enough for the reader to use the feature correctly.** Give readers
+  the context they need to understand the behavior, choose inputs, interpret
+  results, and recover from likely mistakes. Keep useful rationale and examples
+  when revising existing documentation. Remove repetition and wording that
+  adds no information.
 - **Prefer user outcomes.** Explain what a setting changes, when to use it,
   and what the reader should expect—not just how the implementation is
   arranged.
@@ -45,6 +47,10 @@ expects, including:
   not supported;
 - non-obvious rationale, scientific assumptions, and invariants that explain
   why an approach was chosen or what must remain true when modifying it;
+- for scientific quantities that affect interpretation, where the quantity
+  comes from, how it is calculated, and what sampling, normalization, or
+  weighting it uses. Trace these details across stages such as Tcl output and
+  Python analysis;
 - short examples for non-obvious workflows, command syntax, configuration, or
   API usage;
 - references to the source of a scientific method, external format, or
@@ -70,42 +76,66 @@ expects, including:
 
 ## Python docstrings
 
-Use a docstring for all public and private modules, classes, functions,
-methods, and properties, including those with simple behavior.
+Give public modules, classes, functions, methods, and properties a docstring.
+For private code, document the purpose, assumptions, or edge cases a maintainer
+needs to understand. A short docstring can be enough for a helper with a narrow
+purpose.
 
-Start with a one-sentence imperative or descriptive summary. Add detail only
-when it helps the reader make a decision or use the API correctly. Follow the
-NumPy-style sections already used in the Python package:
+Start with a one-sentence imperative or descriptive summary. Add enough context
+for the reader to use the API and interpret its results. Use the NumPy-style
+sections below where they help.
 
-This excerpt documents the existing `dta.density.calculate_density` function;
-the function body is omitted to focus on the docstring.
+These examples show two levels of detail. The function bodies are omitted.
 
 ```python
-def calculate_density(avg_counts: np.ndarray, grid: PolarBinGrid) -> np.ndarray:
-    """Calculate the average bead density in each bin.
+def _isolate_number_from_header_string(string: str) -> float:
+    """Read the number after the colon in a Tcl header field.
+
+    Ignore a unit suffix such as ``/A^2`` or `` beads``.
+    """
+```
+
+The public function below needs more context because the choice of input files
+and the normalization affect how readers interpret the result.
+
+```python
+def aggregate_density_enrichment_scores(
+    file_paths: list[str | Path],
+) -> tuple[np.ndarray, PolarBinGrid]:
+    """Average bead density enrichment across replicas on a shared polar grid.
 
     Parameters
     ----------
-    avg_counts : numpy.ndarray
-        Two-dimensional array of average bead counts, indexed by radial bin
-        and then angular bin. Its shape must match the grid's bin counts.
-    grid : PolarBinGrid
-        Grid supplying the bin counts and areas.
+    file_paths : list of str or Path
+        Nonempty list of average-count files from ``polarDensityBin``. Use
+        the same lipid selection and leaflet across replicas. Each file must
+        contain one frame of counts, and all files must use the same grid.
 
     Returns
     -------
-    numpy.ndarray
-        Average bead counts divided by bin areas, with the same shape as
-        ``avg_counts``. Units are beads per unit area of the grid.
+    enrichment : numpy.ndarray
+        Dimensionless array indexed by radial bin and then angular bin.
+        A value above 1 indicates enrichment relative to the replica-specific
+        reference densities.
+        NaNs are ignored when averaging each bin. Bins with only NaNs remain NaN.
+    grid : PolarBinGrid
+        Shared grid geometry from the first file.
 
     Raises
     ------
-    TypeError
-        If ``avg_counts`` is not a NumPy array or ``grid`` is not a
-        ``PolarBinGrid``.
+    FileNotFoundError
+        If an input path does not identify an existing file.
     ValueError
-        If ``avg_counts`` is not two-dimensional or its shape does not match
-        ``(grid.r.n_bins, grid.theta.n_bins)``.
+        If the list is empty, a file contains multiple frames, or the grids differ.
+
+    Notes
+    -----
+    Each replica's average counts are divided by the bin areas and then by the
+    expected bead density in that replica's file header. Tcl calculates the
+    expected density by dividing the leaflet bead count at the analysis end
+    frame by the product of the mean x and y box lengths over the loaded
+    trajectory. The mean weights each non-NaN replica value equally regardless
+    of trajectory length.
     """
 ```
 
@@ -115,7 +145,8 @@ Use these sections when applicable:
   implicit `self` or `cls`, with its type and applicable units, default, and
   constraints;
 - `Returns`: the returned value, its type, shape or structure, and units;
-- `Raises`: exceptions callers can reasonably trigger and their causes;
+- `Raises`: exceptions callers are likely to encounter and the input or
+  condition that causes them;
 - `Attributes`: public state exposed by a class;
 - `Side Effects`: mutations, files, plots, logging, callbacks, or changes to
   external objects;
