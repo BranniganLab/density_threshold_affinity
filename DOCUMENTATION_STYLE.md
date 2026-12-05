@@ -16,14 +16,19 @@ maintainer needs to understand; it should not merely restate the implementation.
 - **Be specific.** Name the relevant file, parameter, object, output, unit, or
   condition. Replace vague phrases such as “works as expected” with an
   observable result.
-- **Write enough for the reader to use the feature correctly.** Give readers
-  the context they need to understand the behavior, choose inputs, interpret
-  results, and recover from likely mistakes. Keep useful rationale and examples
-  when revising existing documentation. Remove repetition and wording that
-  adds no information.
+- **Lead with what the reader needs to do or know.** When recommending an
+  approach, state what to use and when, then give the rationale or caveat
+  needed to apply it. Include enough context to choose inputs, interpret
+  results, and avoid likely mistakes. Keep useful examples and explanations;
+  remove repetition and implementation details that do not help the reader.
 - **Prefer user outcomes.** Explain what a setting changes, when to use it,
   and what the reader should expect—not just how the implementation is
   arranged.
+- **Make responsibility boundaries useful.** When a boundary affects how
+  readers use or understand a feature, explain which component performs the
+  work and when. Pair a relevant limitation with the supported approach or
+  responsible component. Avoid describing surrounding architecture unless
+  it helps the reader follow the workflow.
 - **Keep documentation close to its audience.** Put API behavior in
   docstrings, workflow instructions in user guides, and repository-wide rules
   in this file or the README.
@@ -33,8 +38,10 @@ maintainer needs to understand; it should not merely restate the implementation.
 
 ## Include
 
-Documentation should include information that changes what the reader does or
-expects, including:
+Include information that changes what the reader does, expects, or concludes.
+The following are topics to consider, not a checklist for every object.
+Select those relevant to the reader’s task, and put recommendations before
+supporting details.
 
 - the purpose and scope of a module, class, function, command, or workflow;
 - required inputs, accepted types or formats, units, and meaningful defaults;
@@ -150,7 +157,10 @@ Use these sections when applicable:
 - `Attributes`: public state exposed by a class;
 - `Side Effects`: mutations, files, plots, logging, callbacks, or changes to
   external objects;
-- `Notes`: constraints or relationships that do not fit naturally elsewhere;
+- `Notes`: relevant rationale, assumptions, constraints, or relationships that
+  help readers use the API or interpret its results and do not fit another
+  section. Lead with any recommended action, followed by the explanation.
+  Omit implementation facts that do not serve those purposes;
 - `Examples`: only examples that are short, correct, and useful.
 
 Do not document an argument as optional unless the signature or implementation
