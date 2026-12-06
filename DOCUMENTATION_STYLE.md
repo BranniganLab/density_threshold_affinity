@@ -99,13 +99,16 @@ supporting details.
 ## Python docstrings
 
 Give public modules, classes, functions, methods, and properties a docstring.
+Keep a property's own docstring brief when the class's `Attributes` section
+already explains its public behavior; keep the required sections brief rather
+than repeating the full description.
 For private code, document the purpose, assumptions, or edge cases a maintainer
 needs to understand. A short docstring can be enough for a helper with a narrow
 purpose.
 
 Start with a one-sentence imperative or descriptive summary. Add enough context
-for the reader to use the API and interpret its results. Use the NumPy-style
-sections below where they help.
+for the reader to use the API and interpret its results. Include the required
+NumPy-style sections below and use the optional sections where they help.
 
 **Describe a module's purpose and intended use.** Explain the task its contents
 support and, when useful, the object or workflow that uses them. Avoid making
@@ -113,6 +116,17 @@ the summary an inventory of stored fields; document those in the class or
 attribute descriptions. Identifying the intended consumer provides orientation;
 explain broader coordination between objects in architecture documentation
 unless callers need it to use the API.
+
+**Document public state once.** Include public properties alongside stored
+attributes in `Attributes`, identifying read-only properties where relevant.
+Describe the public property rather than listing its private backing field.
+For simple state containers, describe field types, defaults, and access in
+`Attributes` and explain construction briefly in the class description. Avoid
+a separate `Parameters` section that repeats the same fields. Use separate
+sections when constructor inputs and public state require distinct explanations.
+This does not remove the need to document supported constructor inputs; private
+backing fields are excluded from the public state inventory, not automatically
+from constructor documentation.
 
 **Explain what each parameter controls and what happens to the supplied value.**
 Start with what the parameter sets, selects, or identifies. Describe the relevant
@@ -128,6 +142,22 @@ def _isolate_number_from_header_string(string: str) -> float:
     """Read the number after the colon in a Tcl header field.
 
     Ignore a unit suffix such as ``/A^2`` or `` beads``.
+
+    Returns
+    -------
+    float
+        Numeric value after the colon.
+
+    Raises
+    ------
+    IndexError
+        If the field lacks a colon or value.
+    ValueError
+        If the value is not numeric.
+
+    Side Effects
+    ------------
+    None.
     """
 ```
 
@@ -164,6 +194,10 @@ def aggregate_density_enrichment_scores(
     ValueError
         If the list is empty, a file contains multiple frames, or the grids differ.
 
+    Side Effects
+    ------------
+    Reads the supplied count files.
+
     Notes
     -----
     Each replica's average counts are divided by the bin areas and then by the
@@ -175,22 +209,42 @@ def aggregate_density_enrichment_scores(
     """
 ```
 
-Use these sections when applicable:
+Use these sections as specified:
 
 - `Parameters`: when this section is present, every parameter other than
   implicit `self` or `cls`, with its type and applicable units, default, and
-  constraints;
-- `Returns`: the returned value, its type, shape or structure, and units;
-- `Raises`: exceptions callers are likely to encounter and the input or
-  condition that causes them;
-- `Attributes`: public state exposed by a class;
-- `Side Effects`: mutations, files, plots, logging, callbacks, or changes to
-  external objects;
-- `Notes`: relevant rationale, assumptions, constraints, or relationships that
-  help readers use the API or interpret its results and do not fit another
-  section. Lead with any recommended action, followed by the explanation.
-  Omit implementation facts that do not serve those purposes;
+  constraints. For classes, use it for constructor inputs that need a distinct
+  explanation; follow the public-state rule above for simple state containers;
+- `Returns`: required for function, method, and property docstrings, including
+  functions that return `None`. State the returned value and type, with shape
+  or structure and units where relevant. Keep the entry brief. Module and class
+  docstrings do not need this section;
+- `Raises`: required when callers can encounter relevant exceptions. Keep each
+  entry brief: name the exception and the input or condition that triggers it.
+  Include exceptions propagated from helpers when relevant to callers; do not
+  repeat implementation details or catalogue every incidental exception;
+- `Attributes`: public stored state and properties, identifying read-only
+  access where relevant. Omit private backing fields and avoid repeating the
+  same descriptions in `Parameters`;
+- `Side Effects`: required for function, method, and property docstrings.
+  Briefly state mutations, file I/O, plots, logging, callbacks, or changes to
+  external objects, including changes that are the method's main purpose.
+  State `None` when there are no side effects. Put overwriting, initialization,
+  and clearing of state here, in the method that performs the change. Module
+  and class docstrings do not need this section;
+- `Notes`: optional usage and interpretation advice not covered by another
+  section. Lead with the recommended action when there is one, followed only
+  by the rationale needed to follow it or interpret the result. Scientific
+  assumptions and normalization can belong here when needed for interpretation.
+  Omit field-by-field constructor mechanics and lists of absent behavior.
+  Describe state changes in the responsible method's `Side Effects`, not in
+  class-level `Notes`;
 - `Examples`: only examples that are short, correct, and useful.
+
+For example, a class-level `Notes` section can recommend using
+`SelectorDragState.start_drag` to initialize position and operation together.
+The fact that this replaces existing drag state belongs in that method's
+`Side Effects` section.
 
 Do not document an argument as optional unless the signature or implementation
 actually accepts its omission. Accepting `None` is a separate property: state
@@ -199,8 +253,8 @@ whether `None` is accepted and what it means. A required argument can accept
 
 Use double backticks for code identifiers in docstrings and single backticks
 in Markdown prose. Use the exact type and unit terminology used by the code.
-For a trivial method, a one-line docstring is preferable to a long template
-with empty sections.
+For a trivial method, keep the summary and required sections brief; do not add
+empty optional sections.
 
 **Document enum meanings, not their literal values.** Explain how each
 operation affects behavior when that meaning is not obvious. Omit underlying
