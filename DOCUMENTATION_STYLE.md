@@ -107,6 +107,13 @@ Start with a one-sentence imperative or descriptive summary. Add enough context
 for the reader to use the API and interpret its results. Use the NumPy-style
 sections below where they help.
 
+**Describe a module's purpose and intended use.** Explain the task its contents
+support and, when useful, the object or workflow that uses them. Avoid making
+the summary an inventory of stored fields; document those in the class or
+attribute descriptions. Identifying the intended consumer provides orientation;
+explain broader coordination between objects in architecture documentation
+unless callers need it to use the API.
+
 **Explain what each parameter controls and what happens to the supplied value.**
 Start with what the parameter sets, selects, or identifies. Describe the relevant
 result—for example, that a coordinate pair is saved as a `Coordinate`. In
