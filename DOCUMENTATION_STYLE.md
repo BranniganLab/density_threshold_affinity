@@ -8,22 +8,22 @@ The goal is documentation that is accurate, useful at the point of need, and
 easy to maintain. Documentation should explain the behavior a user or
 maintainer needs to understand; it should not merely restate the implementation.
 
-## Core principles
+The agent workflow for applying this guide lives in
+[the documentation skill](.codex/skills/documentation-workflow/SKILL.md).
 
-- **Be accurate.** Describe behavior that is present in the code or supported
-  by a runnable example. Do not guess about defaults, units, supported inputs,
-  or failure modes.
-- **Be specific.** Name the relevant file, parameter, object, output, unit, or
-  condition. Replace vague phrases such as “works as expected” with an
-  observable result.
-- **Lead with what the reader needs to do or know.** When recommending an
-  approach, state what to use and when, then give the rationale or caveat
-  needed to apply it. Include enough context to choose inputs, interpret
-  results, and avoid likely mistakes. Keep useful examples and explanations;
-  remove repetition and implementation details that do not help the reader.
-- **Prefer user outcomes.** Explain what a setting changes, when to use it,
-  and what the reader should expect—not just how the implementation is
-  arranged.
+Contents:
+
+- [Where information belongs](#where-information-belongs)
+- [Choosing content](#choosing-content)
+- [Writing clearly](#writing-clearly)
+- [Python docstrings](#python-docstrings)
+- [User guides and README files](#user-guides-and-readme-files)
+
+## Where information belongs
+
+- **Keep documentation close to its audience.** Put API behavior in
+  docstrings, workflow instructions in user guides, and repository-wide rules
+  in this file or the README.
 - **Document responsibilities at the point of use.** In public docstrings,
   explain what the API does, what callers must do, and relevant side effects
   or limitations. Identify collaborating objects only when readers need them
@@ -31,27 +31,10 @@ maintainer needs to understand; it should not merely restate the implementation.
   patterns in architecture documentation, such as `ARCHITECTURE.md`. When a
   responsibility explanation is needed, give recommended usage first, then
   describe this component's role before the collaborator's role.
-- **Keep documentation close to its audience.** Put API behavior in
-  docstrings, workflow instructions in user guides, and repository-wide rules
-  in this file or the README.
-- **Use the project’s vocabulary.** Match existing names such as `Rmax`,
-  `atomsels`, `leaflet_sorting_algorithm`, Site, and SymmetricSite. Do not
-  silently rename code concepts in prose.
-- **Name the owner of each action.** In module summaries and workflows that
-  involve multiple objects, consistently qualify method and attribute
-  references with their owning class: `SelectorDragState.start_drag`,
-  `SelectorDragState.last_theta`, and `SelectorDragState.reset`. Do not qualify
-  only the first action and leave later ownership implicit. Keep parameter
-  and attribute-list labels plain, and use actual instance names in code
-  examples.
-- **Identify objects from other modules.** On first mention, name the object's
-  class and its defining module, for example, “a `SiteSelector` object from
-  `dta.gui.selectors`.” Afterwards, use the class name rather than an ambiguous
-  label such as “the selector.” Repeat the module name only when needed for
-  clarity. This rule clarifies references to collaborators; it does not require
-  introducing collaborators that readers do not need to use the API.
 
-## Include
+## Choosing content
+
+### Include
 
 Include information that changes what the reader does, expects, or concludes.
 The following are topics to consider, not a checklist for every object.
@@ -79,7 +62,7 @@ supporting details.
   domain-specific definition when that reference is necessary to interpret the
   result.
 
-## Do not include
+### Do not include
 
 - claims that have not been checked against the implementation or an executable
   example;
@@ -96,19 +79,104 @@ supporting details.
 - instructions that depend on an unmentioned framework, package, or tool;
 - filler such as “This function does what its name says” or “See above.”
 
+## Writing clearly
+
+### Writing principles
+
+- **Be accurate.** Describe behavior that is present in the code or supported
+  by a runnable example. Do not guess about defaults, units, supported inputs,
+  or failure modes.
+- **Be specific.** Name the relevant file, parameter, object, output, unit, or
+  condition. Replace vague phrases such as “works as expected” with an
+  observable result.
+- **Lead with what the reader needs to do or know.** When recommending an
+  approach, state what to use and when, then give the rationale or caveat
+  needed to apply it. Include enough context to choose inputs, interpret
+  results, and avoid likely mistakes. Keep useful examples and explanations;
+  remove repetition and implementation details that do not help the reader.
+- **Prefer user outcomes.** Explain what a setting changes, when to use it,
+  and what the reader should expect—not just how the implementation is
+  arranged.
+
+### Names and references
+
+- **Use the project’s vocabulary.** Match existing names such as `Rmax`,
+  `atomsels`, `leaflet_sorting_algorithm`, Site, and SymmetricSite. Do not
+  silently rename code concepts in prose.
+- **Name the owner of each action.** In module summaries and workflows that
+  involve multiple objects, consistently qualify method and attribute
+  references with their owning class: `SelectorDragState.start_drag`,
+  `SelectorDragState.last_theta`, and `SelectorDragState.reset`. Do not qualify
+  only the first action and leave later ownership implicit. Keep parameter
+  and attribute-list labels plain, and use actual instance names in code
+  examples.
+- **Identify objects from other modules.** On first mention, name the object's
+  class and its defining module, for example, “a `SiteSelector` object from
+  `dta.gui.selectors`.” Afterwards, use the class name rather than an ambiguous
+  label such as “the selector.” Repeat the module name only when needed for
+  clarity. This rule clarifies references to collaborators; it does not require
+  introducing collaborators that readers do not need to use the API.
+
+Use double backticks for code identifiers in docstrings and single backticks
+in Markdown prose. Use the exact type and unit terminology used by the code.
+
 ## Python docstrings
 
+### Coverage
+
 Give public modules, classes, functions, methods, and properties a docstring.
-Keep a property's own docstring brief when the class's `Attributes` section
-already explains its public behavior; keep the required sections brief rather
-than repeating the full description.
 For private code, document the purpose, assumptions, or edge cases a maintainer
 needs to understand. A short docstring can be enough for a helper with a narrow
 purpose.
 
+### Structure and required sections
+
 Start with a one-sentence imperative or descriptive summary. Add enough context
 for the reader to use the API and interpret its results. Include the required
 NumPy-style sections below and use the optional sections where they help.
+
+For a trivial method, keep the summary and required sections brief; do not add
+empty optional sections.
+
+Use these sections as specified:
+
+- `Parameters`: when this section is present, every parameter other than
+  implicit `self` or `cls`, with its type and applicable units, default, and
+  constraints. For classes, use it for constructor inputs that need a distinct
+  explanation; see [Classes and properties](#classes-and-properties) for simple
+  state containers;
+- `Returns`: required for function, method, and property docstrings, including
+  functions that return `None`. State the returned value and type, with shape
+  or structure and units where relevant. Keep the entry brief. Module and class
+  docstrings do not need this section;
+- `Raises`: required when callers can encounter relevant exceptions. Keep each
+  entry brief: name the exception and the input or condition that triggers it.
+  Include exceptions propagated from helpers when relevant to callers; do not
+  repeat implementation details or catalogue every incidental exception;
+- `Attributes`: public stored state and properties, identifying read-only
+  access where relevant. Omit private backing fields and avoid repeating the
+  same descriptions in `Parameters`;
+- `Side Effects`: required for function, method, and property docstrings.
+  Briefly state mutations, file I/O, plots, logging, callbacks, or changes to
+  external objects, including changes that are the method's main purpose.
+  State `None` when there are no side effects. Put overwriting, initialization,
+  and clearing of state here, in the method that performs the change. Module
+  and class docstrings do not need this section;
+- `Notes`: optional usage and interpretation advice not covered by another
+  section. Lead with the recommended action when there is one, followed only
+  by the rationale needed to follow it or interpret the result. Scientific
+  assumptions and normalization can belong here when needed for interpretation.
+  Omit field-by-field constructor mechanics and lists of absent behavior.
+  Describe state changes in the responsible method's `Side Effects`, not in
+  class-level `Notes`;
+- `Examples`: only examples that are short, correct, and useful.
+
+For example, a class-level `Notes` section can recommend using
+`SelectorDragState.start_drag` to initialize position and operation together.
+The fact that this replaces existing drag state belongs in that method's
+`Side Effects` section.
+
+### Modules
 
 **Describe a module's purpose and intended use.** Explain the task its contents
 support and, when useful, the object or workflow that uses them. Avoid making
@@ -116,6 +184,8 @@ the summary an inventory of stored fields; document those in the class or
 attribute descriptions. Identifying the intended consumer provides orientation;
 explain broader coordination between objects in architecture documentation
 unless callers need it to use the API.
+
+### Classes and properties
 
 **Document public state once.** Include public properties alongside stored
 attributes in `Attributes`, identifying read-only properties where relevant.
@@ -128,12 +198,25 @@ This does not remove the need to document supported constructor inputs; private
 backing fields are excluded from the public state inventory, not automatically
 from constructor documentation.
 
+Keep a property's own docstring brief when the class's `Attributes` section
+already explains its public behavior; keep the required sections brief rather
+than repeating the full description.
+
+### Parameters
+
 **Explain what each parameter controls and what happens to the supplied value.**
 Start with what the parameter sets, selects, or identifies. Describe the relevant
 result—for example, that a coordinate pair is saved as a `Coordinate`. In
 parameter descriptions, omit internal mechanics and lists of operations the
 function does not perform. Include a caveat only when it helps the caller
 choose an input or avoid a likely mistake.
+
+Do not document an argument as optional unless the signature or implementation
+actually accepts its omission. Accepting `None` is a separate property: state
+whether `None` is accepted and what it means. A required argument can accept
+`None`, and an argument with a default need not accept `None`.
+
+### Examples
 
 These examples show two levels of detail. The function bodies are omitted.
 
@@ -209,52 +292,7 @@ def aggregate_density_enrichment_scores(
     """
 ```
 
-Use these sections as specified:
-
-- `Parameters`: when this section is present, every parameter other than
-  implicit `self` or `cls`, with its type and applicable units, default, and
-  constraints. For classes, use it for constructor inputs that need a distinct
-  explanation; follow the public-state rule above for simple state containers;
-- `Returns`: required for function, method, and property docstrings, including
-  functions that return `None`. State the returned value and type, with shape
-  or structure and units where relevant. Keep the entry brief. Module and class
-  docstrings do not need this section;
-- `Raises`: required when callers can encounter relevant exceptions. Keep each
-  entry brief: name the exception and the input or condition that triggers it.
-  Include exceptions propagated from helpers when relevant to callers; do not
-  repeat implementation details or catalogue every incidental exception;
-- `Attributes`: public stored state and properties, identifying read-only
-  access where relevant. Omit private backing fields and avoid repeating the
-  same descriptions in `Parameters`;
-- `Side Effects`: required for function, method, and property docstrings.
-  Briefly state mutations, file I/O, plots, logging, callbacks, or changes to
-  external objects, including changes that are the method's main purpose.
-  State `None` when there are no side effects. Put overwriting, initialization,
-  and clearing of state here, in the method that performs the change. Module
-  and class docstrings do not need this section;
-- `Notes`: optional usage and interpretation advice not covered by another
-  section. Lead with the recommended action when there is one, followed only
-  by the rationale needed to follow it or interpret the result. Scientific
-  assumptions and normalization can belong here when needed for interpretation.
-  Omit field-by-field constructor mechanics and lists of absent behavior.
-  Describe state changes in the responsible method's `Side Effects`, not in
-  class-level `Notes`;
-- `Examples`: only examples that are short, correct, and useful.
-
-For example, a class-level `Notes` section can recommend using
-`SelectorDragState.start_drag` to initialize position and operation together.
-The fact that this replaces existing drag state belongs in that method's
-`Side Effects` section.
-
-Do not document an argument as optional unless the signature or implementation
-actually accepts its omission. Accepting `None` is a separate property: state
-whether `None` is accepted and what it means. A required argument can accept
-`None`, and an argument with a default need not accept `None`.
-
-Use double backticks for code identifiers in docstrings and single backticks
-in Markdown prose. Use the exact type and unit terminology used by the code.
-For a trivial method, keep the summary and required sections brief; do not add
-empty optional sections.
+### Enums
 
 **Document enum meanings, not their literal values.** Explain how each
 operation affects behavior when that meaning is not obvious. Omit underlying
@@ -285,6 +323,3 @@ one algorithm or mode, say so directly beside that rule.
 
 When documenting analysis and plotting workflows, distinguish the step that
 computes data from the step that visualizes it.
-
-The agent workflow for applying this guide lives in
-[the documentation skill](.codex/skills/documentation-workflow/SKILL.md).
