@@ -25,16 +25,29 @@ maintainer needs to understand; it should not merely restate the implementation.
   and what the reader should expect—not just how the implementation is
   arranged.
 - **Make responsibility boundaries useful.** When a boundary affects how
-  readers use or understand a feature, explain which component performs the
-  work and when. Pair a relevant limitation with the supported approach or
-  responsible component. Avoid describing surrounding architecture unless
-  it helps the reader follow the workflow.
+  readers use or understand a feature, state the documented component's role
+  first, then identify the object responsible for the related work. Keep this
+  explanation after any recommended action. Pair a relevant limitation with
+  the supported approach or responsible object. Omit broader architecture
+  unless it helps the reader follow the workflow.
 - **Keep documentation close to its audience.** Put API behavior in
   docstrings, workflow instructions in user guides, and repository-wide rules
   in this file or the README.
 - **Use the project’s vocabulary.** Match existing names such as `Rmax`,
   `atomsels`, `leaflet_sorting_algorithm`, Site, and SymmetricSite. Do not
   silently rename code concepts in prose.
+- **Name the owner of each action.** In module summaries and workflows that
+  involve multiple objects, consistently qualify method and attribute
+  references with their owning class: `SelectorDragState.start_drag`,
+  `SelectorDragState.last_theta`, and `SelectorDragState.reset`. Do not qualify
+  only the first action and leave later ownership implicit. Keep parameter
+  and attribute-list labels plain, and use actual instance names in code
+  examples.
+- **Identify objects from other modules.** On first mention, name the object's
+  class and its defining module, for example, “a `SiteSelector` object from
+  `dta.gui.selectors`.” Afterwards, use the class name rather than an ambiguous
+  label such as “the selector.” Repeat the module name only when needed for
+  clarity.
 
 ## Include
 
@@ -91,6 +104,13 @@ purpose.
 Start with a one-sentence imperative or descriptive summary. Add enough context
 for the reader to use the API and interpret its results. Use the NumPy-style
 sections below where they help.
+
+**Explain what each parameter controls and what happens to the supplied value.**
+Start with what the parameter sets, selects, or identifies. Describe the relevant
+result—for example, that a coordinate pair is saved as a `Coordinate`. In
+parameter descriptions, omit internal mechanics and lists of operations the
+function does not perform. Include a caveat only when it helps the caller
+choose an input or avoid a likely mistake.
 
 These examples show two levels of detail. The function bodies are omitted.
 
@@ -172,6 +192,11 @@ Use double backticks for code identifiers in docstrings and single backticks
 in Markdown prose. Use the exact type and unit terminology used by the code.
 For a trivial method, a one-line docstring is preferable to a long template
 with empty sections.
+
+**Document enum meanings, not their literal values.** Explain how each
+operation affects behavior when that meaning is not obvious. Omit underlying
+strings or numbers already visible in the declarations, unless callers need
+those values for a documented task such as serialization.
 
 ## User guides and README files
 
