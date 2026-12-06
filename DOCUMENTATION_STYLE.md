@@ -24,12 +24,13 @@ maintainer needs to understand; it should not merely restate the implementation.
 - **Prefer user outcomes.** Explain what a setting changes, when to use it,
   and what the reader should expect—not just how the implementation is
   arranged.
-- **Make responsibility boundaries useful.** When a boundary affects how
-  readers use or understand a feature, state the documented component's role
-  first, then identify the object responsible for the related work. Keep this
-  explanation after any recommended action. Pair a relevant limitation with
-  the supported approach or responsible object. Omit broader architecture
-  unless it helps the reader follow the workflow.
+- **Document responsibilities at the point of use.** In public docstrings,
+  explain what the API does, what callers must do, and relevant side effects
+  or limitations. Identify collaborating objects only when readers need them
+  to use the API correctly. Put broader ownership, delegation, and interaction
+  patterns in architecture documentation, such as `ARCHITECTURE.md`. When a
+  responsibility explanation is needed, give recommended usage first, then
+  describe this component's role before the collaborator's role.
 - **Keep documentation close to its audience.** Put API behavior in
   docstrings, workflow instructions in user guides, and repository-wide rules
   in this file or the README.
@@ -47,7 +48,8 @@ maintainer needs to understand; it should not merely restate the implementation.
   class and its defining module, for example, “a `SiteSelector` object from
   `dta.gui.selectors`.” Afterwards, use the class name rather than an ambiguous
   label such as “the selector.” Repeat the module name only when needed for
-  clarity.
+  clarity. This rule clarifies references to collaborators; it does not require
+  introducing collaborators that readers do not need to use the API.
 
 ## Include
 
