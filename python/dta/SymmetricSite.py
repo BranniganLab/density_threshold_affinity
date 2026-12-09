@@ -7,6 +7,7 @@ Created on Thu Nov 14 16:53:18 2024.
 """
 from __future__ import annotations
 import numpy as np
+from dta.count_traces import CountTrace, SubunitMode
 from dta.Site import Site
 from dta.bin_logic import BinAddress
 from dta.utils import calculate_hist_mode, calculate_hist_mean, calculate_dG, aggregate_site_counts_histograms, check_bulk_counts_histogram
@@ -183,6 +184,28 @@ class SymmetricSite:
     def bulk_counts_over_time(self) -> tuple[np.ndarray, ...]:
         """Return per-frame bulk counts for each symmetry-related site."""
         return tuple(site.bulk_counts_over_time for site in self.sites)
+
+    def count_traces(
+        self, *, subunits: SubunitMode = "separate"
+    ) -> tuple[CountTrace, ...]:
+        """Return a trace per symmetry copy or their frame-wise sum.
+
+        Copies are listed in symmetry order. Summing requires aligned traces
+        of equal length. Each copy contributes its full count to the sum,
+        including counts in bins shared with another copy.
+        """
+        counts_by_subunit = tuple(
+            site.count_traces(subunits=subunits)[0].counts for site in self.sites
+        )
+        if subunits == "sum":
+            if len({len(counts) for counts in counts_by_subunit}) != 1:
+                raise ValueError("Subunit traces must have equal frame counts to sum.")
+            return (CountTrace(np.sum(counts_by_subunit, axis=0)),)
+
+        return tuple(
+            CountTrace(counts, subunit_index=index)
+            for index, counts in enumerate(counts_by_subunit)
+        )
 
     @property
     def n_peak(self) -> int:

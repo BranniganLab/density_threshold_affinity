@@ -5,7 +5,10 @@ Created on Mon Jan 27 17:20:36 2025.
 
 @author: js2746
 """
+from dataclasses import replace
+
 import numpy as np
+from dta.count_traces import CountTrace, SubunitMode
 from dta.Site import Site
 from dta.SymmetricSite import SymmetricSite
 from dta.utils import calculate_hist_mode, calculate_hist_mean, calculate_dG, aggregate_site_counts_histograms, check_bulk_counts_histogram
@@ -147,6 +150,20 @@ class SiteAcrossReplicas:
     def bulk_counts_over_time(self) -> tuple[np.ndarray | tuple[np.ndarray, ...], ...]:
         """Return time-resolved bulk counts for each replica, preserving replica order."""
         return tuple(site.bulk_counts_over_time for site in self.sites)
+
+    def count_traces(
+        self, *, subunits: SubunitMode = "separate"
+    ) -> tuple[CountTrace, ...]:
+        """Return traces in replica order, with subunits separate or summed.
+
+        Summing combines subunits within each replica. Each replica keeps
+        its original number of frames.
+        """
+        return tuple(
+            replace(trace, replica_index=index)
+            for index, site in enumerate(self.sites)
+            for trace in site.count_traces(subunits=subunits)
+        )
 
     @property
     def n_peak(self) -> int:

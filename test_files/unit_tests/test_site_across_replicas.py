@@ -256,3 +256,54 @@ def test_predict_accessible_area_can_use_histogram_means(
         100.0,
         mode=False,
     ) == pytest.approx(expected)
+
+
+def test_count_traces_preserve_replica_lengths_in_both_modes(base_site):
+    """Keep each replica's frames and sum only across its symmetry copies."""
+    symmetric_site = SymmetricSite(symmetry=4, base_site=base_site)
+    short = np.zeros((2, 2, 8), dtype=int)
+    short[:, 0, 0] = [1, 2]
+    short[:, 0, 2] = [3, 5]
+    long = np.zeros((3, 2, 8), dtype=int)
+    long[:, 0, 0] = [7, 11, 13]
+    long[:, 0, 2] = [17, 19, 23]
+    replicas = SiteAcrossReplicas([short, long], symmetric_site)
+
+    separate = replicas.count_traces()
+    assert [(trace.replica_index, trace.subunit_index) for trace in separate] == [
+        (replica, subunit) for replica in range(2) for subunit in range(4)
+    ]
+    assert [len(trace.counts) for trace in separate] == [2] * 4 + [3] * 4
+    np.testing.assert_array_equal(separate[0].counts, [1, 2])
+    np.testing.assert_array_equal(separate[1].counts, [3, 5])
+    np.testing.assert_array_equal(separate[4].counts, [7, 11, 13])
+    np.testing.assert_array_equal(separate[5].counts, [17, 19, 23])
+
+    summed = replicas.count_traces(subunits="sum")
+    assert [(trace.replica_index, trace.subunit_index) for trace in summed] == [
+        (0, None), (1, None)
+    ]
+    np.testing.assert_array_equal(summed[0].counts, [4, 7])
+    np.testing.assert_array_equal(summed[1].counts, [24, 30, 36])
+
+
+def test_count_traces_require_equal_subunit_lengths_only_for_sum(base_site):
+    """Reject unaligned lengths within a sum while exposing the raw traces."""
+    symmetric_site = SymmetricSite(symmetry=4, base_site=base_site)
+    symmetric_site.update_site_counts_histogram(np.zeros((3, 2, 8), dtype=int))
+    symmetric_site.sites[0].update_site_counts_histogram(np.zeros((1, 2, 8), dtype=int))
+
+    assert [len(trace.counts) for trace in symmetric_site.count_traces()] == [1, 3, 3, 3]
+    with pytest.raises(ValueError, match="equal frame counts"):
+        symmetric_site.count_traces(subunits="sum")
+
+
+def test_count_traces_for_plain_sites(site_across_replicas):
+    """Return one trace per replica in either mode for a plain base site."""
+    for subunits in ("separate", "sum"):
+        traces = site_across_replicas.count_traces(subunits=subunits)
+        assert [(trace.replica_index, trace.subunit_index) for trace in traces] == [
+            (0, None), (1, None)
+        ]
+        np.testing.assert_array_equal(traces[0].counts, [0, 1, 1, 2, 2])
+        np.testing.assert_array_equal(traces[1].counts, [0, 1, 2, 2, 3])
