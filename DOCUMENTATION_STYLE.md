@@ -13,24 +13,10 @@ The agent workflow for applying this guide lives in
 
 Contents:
 
-- [Where information belongs](#where-information-belongs)
 - [Choosing content](#choosing-content)
 - [Writing clearly](#writing-clearly)
 - [Python docstrings](#python-docstrings)
 - [User guides and README files](#user-guides-and-readme-files)
-
-## Where information belongs
-
-- **Keep documentation close to its audience.** Put API behavior in
-  docstrings, workflow instructions in user guides, and repository-wide rules
-  in this file or the README.
-- **Document responsibilities at the point of use.** In public docstrings,
-  explain what the API does, what callers must do, and relevant side effects
-  or limitations. Identify collaborating objects only when readers need them
-  to use the API correctly. Put broader ownership, delegation, and interaction
-  patterns in architecture documentation, such as `ARCHITECTURE.md`. When a
-  responsibility explanation is needed, give recommended usage first, then
-  describe this component's role before the collaborator's role.
 
 ## Choosing content
 
@@ -56,8 +42,8 @@ supporting details.
   comes from, how it is calculated, and what sampling, normalization, or
   weighting it uses. Trace these details across stages such as Tcl output and
   Python analysis;
-- short examples for non-obvious workflows, command syntax, configuration, or
-  API usage;
+- short examples in workflow documentation to demonstrate the procedure,
+  command syntax, configuration, or API calls needed for the task;
 - references to the source of a scientific method, external format, or
   domain-specific definition when that reference is necessary to interpret the
   result.
@@ -68,7 +54,14 @@ supporting details.
   example;
 - line-by-line descriptions of obvious code, private implementation details,
   or internal names that provide no help to a user or maintainer;
+- internal storage types, object construction, or assignment details that do
+  not affect how callers use the API or interpret its results;
+- broader ownership, delegation, or interaction patterns in public docstrings
+  unless callers need them to use the API correctly; these belong in
+  architecture documentation, such as `ARCHITECTURE.md`;
 - duplicated documentation that will drift from a canonical explanation;
+- usage examples outside workflow documentation, including `Examples` sections
+  or worked invocations in docstrings;
 - obsolete behavior, commented-out alternatives, speculative future plans, or
   changelog entries in a reference section;
 - unexplained acronyms, jargon, magic numbers, or units;
@@ -97,6 +90,12 @@ supporting details.
 - **Prefer user outcomes.** Explain what a setting changes, when to use it,
   and what the reader should expect—not just how the implementation is
   arranged.
+- **Order necessary responsibility explanations around usage.** Give
+  recommended usage first, then describe this component's role before the
+  collaborator's role.
+- **Keep API advice local.** In docstrings, explain how to use the documented
+  object or callable. Put complete workflows and sequences involving several
+  APIs in workflow guides, linking to them when useful.
 
 ### Names and references
 
@@ -110,12 +109,10 @@ supporting details.
   only the first action and leave later ownership implicit. Keep parameter
   and attribute-list labels plain, and use actual instance names in code
   examples.
-- **Identify objects from other modules.** On first mention, name the object's
-  class and its defining module, for example, “a `SiteSelector` object from
-  `dta.gui.selectors`.” Afterwards, use the class name rather than an ambiguous
-  label such as “the selector.” Repeat the module name only when needed for
-  clarity. This rule clarifies references to collaborators; it does not require
-  introducing collaborators that readers do not need to use the API.
+- **Identify collaborators clearly.** When callers need to understand another
+  object's role, name its class and, where needed to identify it, its defining
+  module. Avoid ambiguous labels such as “the selector.” Do not add module
+  paths merely to describe internal storage or conversion.
 
 Use double backticks for code identifiers in docstrings and single backticks
 in Markdown prose. Use the exact type and unit terminology used by the code.
@@ -138,6 +135,12 @@ NumPy-style sections below and use the optional sections where they help.
 For a trivial method, keep the summary and required sections brief; do not add
 empty optional sections.
 
+After the summary and any introductory context, use the following section
+order: `Parameters`, `Attributes`, `Options`, `Returns`, `Raises`, `Side Effects`,
+`Notes`.
+Omit sections that do not apply, except those explicitly required below. Do not
+add an `Examples` section; usage examples belong only in workflow documentation.
+
 Use these sections as specified:
 
 - `Parameters`: when this section is present, every parameter other than
@@ -145,6 +148,11 @@ Use these sections as specified:
   constraints. For classes, use it for constructor inputs that need a distinct
   explanation; see [Classes and properties](#classes-and-properties) for simple
   state containers;
+- `Attributes`: public stored state and properties, identifying read-only
+  access where relevant. Omit private backing fields and avoid repeating the
+  same descriptions in `Parameters`;
+- `Options`: enum members and their behavioral meanings, without type
+  annotations. Use this section instead of `Attributes` for enum members;
 - `Returns`: required for function, method, and property docstrings, including
   functions that return `None`. State the returned value and type, with shape
   or structure and units where relevant. Keep the entry brief. Module and class
@@ -153,9 +161,6 @@ Use these sections as specified:
   entry brief: name the exception and the input or condition that triggers it.
   Include exceptions propagated from helpers when relevant to callers; do not
   repeat implementation details or catalogue every incidental exception;
-- `Attributes`: public stored state and properties, identifying read-only
-  access where relevant. Omit private backing fields and avoid repeating the
-  same descriptions in `Parameters`;
 - `Side Effects`: required for function, method, and property docstrings.
   Briefly state mutations, file I/O, plots, logging, callbacks, or changes to
   external objects, including changes that are the method's main purpose.
@@ -168,8 +173,7 @@ Use these sections as specified:
   assumptions and normalization can belong here when needed for interpretation.
   Omit field-by-field constructor mechanics and lists of absent behavior.
   Describe state changes in the responsible method's `Side Effects`, not in
-  class-level `Notes`;
-- `Examples`: only examples that are short, correct, and useful.
+  class-level `Notes`.
 
 For example, a class-level `Notes` section can recommend using
 `SelectorDragState.start_drag` to initialize position and operation together.
@@ -198,27 +202,42 @@ This does not remove the need to document supported constructor inputs; private
 backing fields are excluded from the public state inventory, not automatically
 from constructor documentation.
 
-Keep a property's own docstring brief when the class's `Attributes` section
-already explains its public behavior; keep the required sections brief rather
-than repeating the full description.
+**Give each fact a primary home.** Distribute information across the class and
+its members as follows:
+
+- initial attribute defaults and read-only access: the class's `Attributes`;
+- the value returned by a property: the property's `Returns`;
+- state changes, including overwriting and restoring defaults: the responsible
+  method's `Side Effects`;
+- recommended initialization: the class description or its `Notes`.
+
+Allow brief repetition when a required section needs it to make sense on its
+own. A property's `Returns` should identify the returned value, but need not
+repeat its initialization and reset history. Keep a property's own docstring
+brief when the class's `Attributes` already explains its public behavior.
 
 ### Parameters
 
-**Explain what each parameter controls and what happens to the supplied value.**
-Start with what the parameter sets, selects, or identifies. Describe the relevant
-result—for example, that a coordinate pair is saved as a `Coordinate`. In
-parameter descriptions, omit internal mechanics and lists of operations the
-function does not perform. Include a caveat only when it helps the caller
-choose an input or avoid a likely mistake.
+**Explain what each parameter specifies or controls.** Describe accepted inputs
+and their meaning. Mention conversion or storage only when it affects how
+callers supply inputs or use the result. Omit internal repackaging and assignment
+details. For example: “Specifies the drag start location, in
+``(r_coord, theta_coord)`` order.” Omit lists of operations the function does not
+perform. Include a caveat only when it helps the caller choose an input or avoid
+a likely mistake.
+
+Document accepted input types and public return or attribute types in their
+respective sections.
 
 Do not document an argument as optional unless the signature or implementation
 actually accepts its omission. Accepting `None` is a separate property: state
 whether `None` is accepted and what it means. A required argument can accept
 `None`, and an argument with a default need not accept `None`.
 
-### Examples
+### Docstring illustrations
 
-These examples show two levels of detail. The function bodies are omitted.
+The following docstrings illustrate two levels of detail for authors applying
+this guide. They do not contain usage examples. The function bodies are omitted.
 
 ```python
 def _isolate_number_from_header_string(string: str) -> float:
@@ -295,9 +314,12 @@ def aggregate_density_enrichment_scores(
 ### Enums
 
 **Document enum meanings, not their literal values.** Explain how each
-operation affects behavior when that meaning is not obvious. Omit underlying
-strings or numbers already visible in the declarations, unless callers need
-those values for a documented task such as serialization.
+option affects behavior in an `Options` section. List member names without
+type annotations, followed by brief descriptions using direct verbs and
+concrete objects. For example, describe `ADD` as “Add dragged bins to the
+existing selection.” Omit underlying strings or numbers already visible in
+the declarations, unless callers need those values for a documented task
+such as serialization.
 
 ## User guides and README files
 
