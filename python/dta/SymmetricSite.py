@@ -10,7 +10,6 @@ import numpy as np
 from dta.Site import Site
 from dta.bin_logic import BinAddress
 from dta.utils import (
-    _sample_dg_std,
     aggregate_site_counts_histograms,
     calculate_dG,
     calculate_hist_mean,
@@ -220,7 +219,10 @@ class SymmetricSite:
         ddof=1 and is in kcal/mol. It is NaN if fewer than two estimates
         are available or any estimate is NaN or infinite.
         """
-        return _sample_dg_std([site.dG for site in self.sites])
+        values = [site.dG for site in self.sites]
+        if len(values) < 2 or not np.isfinite(values).all():
+            return float("nan")
+        return np.std(values, ddof=1)
 
     def copy(self, new_name: str) -> SymmetricSite:
         """

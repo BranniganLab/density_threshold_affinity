@@ -9,7 +9,6 @@ import numpy as np
 from dta.Site import Site
 from dta.SymmetricSite import SymmetricSite
 from dta.utils import (
-    _sample_dg_std,
     aggregate_site_counts_histograms,
     calculate_dG,
     calculate_hist_mean,
@@ -191,7 +190,9 @@ class SiteAcrossReplicas:
                 values.extend(site.dG for site in replica.sites)
             else:
                 values.append(replica.dG)
-        return _sample_dg_std(values)
+        if len(values) < 2 or not np.isfinite(values).all():
+            return float("nan")
+        return np.std(values, ddof=1)
 
     def update_bulk_counts_histogram(self, counts_data: np.ndarray) -> None:
         """
