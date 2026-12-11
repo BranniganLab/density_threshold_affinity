@@ -38,6 +38,13 @@ def calculate_dG(counts_histogram, n_peak, temperature):
     return delta_G
 
 
+def _sample_dg_std(values: list[float]) -> float:
+    """Return the sample SD, or NaN if there are too few or non-finite values."""
+    if len(values) < 2 or not np.isfinite(values).all():
+        return float("nan")
+    return np.std(values, ddof=1)
+
+
 def calculate_P_unocc(counts_histogram, n_peak):
     """
     Calculate the probability that the site is unoccupied by ligand. This \

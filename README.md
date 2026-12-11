@@ -44,6 +44,22 @@ Check it out here: https://doi.org/10.1016/bs.mie.2024.03.008
 8. Open the Jupyter notebook that corresponds to your use case in density_threshold_affinity/python/ using your method of choice (e.g. VSCode or a local host)
 9. Follow the prompts in the notebook
 
+## Binding affinity and its spread
+
+`dG` uses pooled site occupancy histograms and a bulk reference. `dG_std`
+reports the sample standard deviation of the individual `Site.dG` values in
+kcal/mol, using `ddof=1`. For a `SymmetricSite`, each subunit contributes
+one value. For a `SiteAcrossReplicas`, each replica contributes one value
+for a plain `Site`, or one per subunit for a `SymmetricSite`. Four replicas
+with five subunits each contribute 20 values.
+
+Earlier versions used `ddof=0` and used one pooled affinity per replica
+for a symmetric site across replicas. The new statistic is `NaN` for fewer
+than two estimates or if any estimate is `NaN` or infinite. It describes
+the spread of the individual affinities. Subunits from the same trajectory
+may be correlated, so the number of estimates alone does not establish
+an effective sample size for a standard error or confidence interval.
+
 ## Tcl configuration reference
 
 The sample configuration files in `TCL/sample_configs/` provide runnable examples. The parameters they use are documented here so that the examples can remain concise.

@@ -318,7 +318,7 @@ def plot_titration_curve(ax, deltaG, deltaG_std, temperature, label, plot_error=
     deltaG : float
         The deltaG_bind, in kcal/mol.
     deltaG_std : float
-        The standard deviation of the mean for your deltaG.
+        The standard deviation of the deltaG estimates, in kcal/mol.
     temperature : float
         The temperature of your system.
     label : str

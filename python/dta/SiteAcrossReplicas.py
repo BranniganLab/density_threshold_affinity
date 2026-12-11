@@ -8,7 +8,14 @@ Created on Mon Jan 27 17:20:36 2025.
 import numpy as np
 from dta.Site import Site
 from dta.SymmetricSite import SymmetricSite
-from dta.utils import calculate_hist_mode, calculate_hist_mean, calculate_dG, aggregate_site_counts_histograms, check_bulk_counts_histogram
+from dta.utils import (
+    _sample_dg_std,
+    aggregate_site_counts_histograms,
+    calculate_dG,
+    calculate_hist_mean,
+    calculate_hist_mode,
+    check_bulk_counts_histogram,
+)
 
 
 class SiteAcrossReplicas:
@@ -52,8 +59,7 @@ class SiteAcrossReplicas:
     dG : float
         The binding affinity of the lipid for the Site, in kcal/mol.
     dG_std : float
-        The standard deviation of the mean binding affinity for the
-        SymmetricSites and/or Sites that comprise this SiteAcrossReplicas.
+        The sample standard deviation (kcal/mol) of the individual Site affinities.
     """
 
     def __init__(self, replica_list: list[np.ndarray], base_site: Site | SymmetricSite):
@@ -172,19 +178,20 @@ class SiteAcrossReplicas:
     @property
     def dG_std(self) -> float:
         """
-        Calculate the standard deviation of the delta G values across the \
-        constituent Sites that comprise this SiteAcrossReplicas.
+        Return the sample standard deviation of individual Site affinities.
 
-        Returns
-        -------
-        float
-            The standard deviation
-
+        Each plain Site contributes one value. Each SymmetricSite contributes
+        one value per subunit. The result uses ddof=1 and is in kcal/mol. It is
+        NaN if fewer than two estimates are available or any estimate is NaN
+        or infinite.
         """
-        dGs = []
-        for site in self.sites:
-            dGs.append(site.dG)
-        return np.std(np.array(dGs))
+        values = []
+        for replica in self.sites:
+            if isinstance(replica, SymmetricSite):
+                values.extend(site.dG for site in replica.sites)
+            else:
+                values.append(replica.dG)
+        return _sample_dg_std(values)
 
     def update_bulk_counts_histogram(self, counts_data: np.ndarray) -> None:
         """
