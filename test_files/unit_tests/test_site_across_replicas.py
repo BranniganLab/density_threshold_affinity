@@ -251,13 +251,12 @@ def test_dg_std_uses_all_twenty_subunit_affinities_across_four_replicas():
     assert across_replicas.dG_std == pytest.approx(expected)
 
 
-def test_dg_std_is_nan_for_a_single_plain_site(base_site, replica_counts):
-    """Verify one finite constituent affinity is insufficient for a sample SD."""
+def test_dg_std_rejects_a_single_plain_site(base_site, replica_counts):
+    """Verify one constituent Site is insufficient for a sample SD."""
     across_replicas = SiteAcrossReplicas(replica_counts[:1], base_site)
-    across_replicas.update_bulk_counts_histogram(np.array([0, 1, 1, 1, 2, 2]))
 
-    assert np.isfinite(across_replicas.sites[0].dG)
-    assert np.isnan(across_replicas.dG_std)
+    with pytest.raises(ValueError, match="requires at least two"):
+        _ = across_replicas.dG_std
 
 
 def test_predict_accessible_area_uses_histogram_modes(

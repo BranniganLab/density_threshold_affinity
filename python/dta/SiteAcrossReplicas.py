@@ -180,18 +180,25 @@ class SiteAcrossReplicas:
         Return the sample standard deviation of individual Site affinities.
 
         Each plain Site contributes one value. Each SymmetricSite contributes
-        one value per subunit. The result uses ddof=1 and is in kcal/mol. It is
-        NaN if fewer than two estimates are available or any estimate is NaN
-        or infinite.
+        one value per subunit. The result uses ddof=1 and is in kcal/mol.
+
+        Raises
+        ------
+        ValueError
+            If there are fewer than two constituent estimates or any estimate
+            is NaN or infinite.
         """
-        values = []
+        constituent_sites = []
         for replica in self.sites:
             if isinstance(replica, SymmetricSite):
-                values.extend(site.dG for site in replica.sites)
+                constituent_sites.extend(replica.sites)
             else:
-                values.append(replica.dG)
-        if len(values) < 2 or not np.isfinite(values).all():
-            return float("nan")
+                constituent_sites.append(replica)
+        if len(constituent_sites) < 2:
+            raise ValueError("dG_std requires at least two Site.dG estimates.")
+        values = [site.dG for site in constituent_sites]
+        if not np.isfinite(values).all():
+            raise ValueError("dG_std requires all Site.dG estimates to be finite.")
         return np.std(values, ddof=1)
 
     def update_bulk_counts_histogram(self, counts_data: np.ndarray) -> None:

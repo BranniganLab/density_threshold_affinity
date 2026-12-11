@@ -198,8 +198,8 @@ def test_dg_std_is_sample_standard_deviation_across_constituent_sites(symmetric_
 
 
 @pytest.mark.parametrize("nonfinite_affinity", [np.nan, np.inf, -np.inf])
-def test_dg_std_propagates_nonfinite_affinities(symmetric_site, monkeypatch, nonfinite_affinity):
-    """Verify one non-finite estimate makes the entire statistic undefined."""
+def test_dg_std_rejects_nonfinite_affinities(symmetric_site, monkeypatch, nonfinite_affinity):
+    """Verify the sample SD requires every subunit estimate to be finite."""
     _populate_histograms(symmetric_site)
     first_site = symmetric_site.sites[0]
     original_dg = Site.dG
@@ -211,7 +211,8 @@ def test_dg_std_propagates_nonfinite_affinities(symmetric_site, monkeypatch, non
 
     monkeypatch.setattr(Site, "dG", property(get_dg))
 
-    assert np.isnan(symmetric_site.dG_std)
+    with pytest.raises(ValueError, match="requires all Site[.]dG estimates to be finite"):
+        _ = symmetric_site.dG_std
 
 
 def test_predict_accessible_area_uses_modes(symmetric_site):

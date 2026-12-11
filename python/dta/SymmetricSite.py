@@ -216,12 +216,19 @@ class SymmetricSite:
         Return the sample standard deviation of individual subunit affinities.
 
         Each constituent Site.dG contributes one value. The result uses
-        ddof=1 and is in kcal/mol. It is NaN if fewer than two estimates
-        are available or any estimate is NaN or infinite.
+        ddof=1 and is in kcal/mol.
+
+        Raises
+        ------
+        ValueError
+            If there are fewer than two constituent estimates or any estimate
+            is NaN or infinite.
         """
+        if len(self.sites) < 2:
+            raise ValueError("dG_std requires at least two Site.dG estimates.")
         values = [site.dG for site in self.sites]
-        if len(values) < 2 or not np.isfinite(values).all():
-            return float("nan")
+        if not np.isfinite(values).all():
+            raise ValueError("dG_std requires all Site.dG estimates to be finite.")
         return np.std(values, ddof=1)
 
     def copy(self, new_name: str) -> SymmetricSite:
