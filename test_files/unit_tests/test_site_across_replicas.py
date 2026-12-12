@@ -216,15 +216,47 @@ def test_dg_uses_aggregated_replica_and_bulk_histograms(
     assert populated_site_across_replicas.dG == pytest.approx(expected)
 
 
-def test_dg_std_is_standard_deviation_across_replica_affinities(
+def test_dg_std_is_sample_standard_deviation_across_plain_sites(
     populated_site_across_replicas,
 ):
-    """Verify dG_std reports between-replica affinity variation as a convergence diagnostic."""
-    expected = np.std(
-        np.array([site.dG for site in populated_site_across_replicas]),
-    )
+    """Verify the sample SD uses one affinity estimate per replica for a plain Site."""
+    values = [site.dG for site in populated_site_across_replicas]
 
-    assert populated_site_across_replicas.dG_std == pytest.approx(expected)
+    assert populated_site_across_replicas.dG_std == pytest.approx(np.std(values, ddof=1))
+
+
+def test_dg_std_uses_all_twenty_subunit_affinities_across_four_replicas():
+    """Verify five subunit affinities per replica contribute to one sample SD."""
+    grid = PolarBinGrid(r_min=0.0, r_max=1.0, n_r=1, n_theta=5)
+    base_site = Site("binding site", grid, leaflet_id=2, temperature=320)
+    base_site.bin_coords = {BinAddress(0, 0)}
+    symmetric_site = SymmetricSite(symmetry=5, base_site=base_site)
+
+    # Vary occupied-frame counts from 1 through 20 across replicas and subunits.
+    frame_indices = np.arange(21)[:, None]
+    replica_counts = []
+    for replica_index in range(4):
+        occupied_frames = 5 * replica_index + np.arange(1, 6)
+        counts = 2 * (frame_indices < occupied_frames)
+        replica_counts.append(counts[:, None, :])
+    across_replicas = SiteAcrossReplicas(replica_counts, symmetric_site)
+    across_replicas.update_bulk_counts_histogram(np.array([0, 0, 2]))
+
+    subunit_values = [site.dG for replica in across_replicas for site in replica]
+    pooled_values = [replica.dG for replica in across_replicas]
+    expected = np.std(subunit_values, ddof=1)
+
+    assert len(subunit_values) == 20
+    assert expected != pytest.approx(np.std(pooled_values, ddof=1))
+    assert across_replicas.dG_std == pytest.approx(expected)
+
+
+def test_dg_std_rejects_a_single_plain_site(base_site, replica_counts):
+    """Verify one constituent Site is insufficient for a sample SD."""
+    across_replicas = SiteAcrossReplicas(replica_counts[:1], base_site)
+
+    with pytest.raises(ValueError, match="requires at least two"):
+        _ = across_replicas.dG_std
 
 
 def test_predict_accessible_area_uses_histogram_modes(
