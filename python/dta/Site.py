@@ -8,9 +8,12 @@ Created on Thu Nov 14 13:51:00 2024.
 from __future__ import annotations
 from typing import Literal
 import numpy as np
-from dta.count_traces import CountTrace, SubunitMode
 from dta.utils import calculate_hist_mode, calculate_hist_mean, calculate_dG
 from dta.bin_logic import PolarBinGrid, BinAddress
+
+
+SubunitMode = Literal["separate", "sum"]
+CountTraces = dict[tuple[int | None, int | None], np.ndarray]
 
 
 class Site:
@@ -204,14 +207,14 @@ class Site:
 
     def count_traces(
         self, *, subunits: SubunitMode = "separate"
-    ) -> tuple[CountTrace, ...]:
-        """Return the site's frame counts as a single trace in either mode."""
+    ) -> CountTraces:
+        """Return the site's frame counts under `(None, None)` in either mode."""
         if subunits not in ("separate", "sum"):
             raise ValueError("subunits must be 'separate' or 'sum'.")
         counts = self.site_counts_over_time
         if counts is None:
             raise RuntimeError("Update site counts before requesting count traces.")
-        return (CountTrace(counts),)
+        return {(None, None): counts}
 
     @property
     def n_peak(self) -> float:

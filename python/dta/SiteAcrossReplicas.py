@@ -5,11 +5,8 @@ Created on Mon Jan 27 17:20:36 2025.
 
 @author: js2746
 """
-from dataclasses import replace
-
 import numpy as np
-from dta.count_traces import CountTrace, SubunitMode
-from dta.Site import Site
+from dta.Site import CountTraces, Site, SubunitMode
 from dta.SymmetricSite import SymmetricSite
 from dta.utils import calculate_hist_mode, calculate_hist_mean, calculate_dG, aggregate_site_counts_histograms, check_bulk_counts_histogram
 
@@ -148,17 +145,18 @@ class SiteAcrossReplicas:
 
     def count_traces(
         self, *, subunits: SubunitMode = "separate"
-    ) -> tuple[CountTrace, ...]:
+    ) -> CountTraces:
         """Return traces in replica order, with subunits separate or summed.
 
-        Summing combines subunits within each replica. Each replica keeps
-        its original number of frames.
+        Keys are zero-based `(replica_index, subunit_index)` pairs. The
+        subunit index is `None` for plain sites and summed traces. Each
+        replica keeps its original number of frames.
         """
-        return tuple(
-            replace(trace, replica_index=index)
+        return {
+            (index, subunit): counts
             for index, site in enumerate(self.sites)
-            for trace in site.count_traces(subunits=subunits)
-        )
+            for (_, subunit), counts in site.count_traces(subunits=subunits).items()
+        }
 
     @property
     def n_peak(self) -> int:
