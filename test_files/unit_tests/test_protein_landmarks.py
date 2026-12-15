@@ -11,7 +11,7 @@ from dta.protein_landmarks import ProteinLandmark, parse_protein_landmarks
 from dta.utils import load_inclusion_coordinates
 
 
-def test_load_inclusion_coordinates_can_preserve_identity(tmp_path):
+def test_load_inclusion_coordinates_preserves_chain_and_occupancy(tmp_path):
     """Preserve full IDs from labeled files while supporting coordinate rows."""
     (tmp_path / "Protein_coords_upr.dat").write_text(
         "# chain/occupancy: radius theta\nA/1: 21 350 A/2: 23 10\n\nB/1: 14 90\n",
@@ -19,15 +19,11 @@ def test_load_inclusion_coordinates_can_preserve_identity(tmp_path):
     )
     (tmp_path / "Protein_coords_lwr.dat").write_text("12 120\n", encoding="utf-8")
 
-    upper, lower = load_inclusion_coordinates(tmp_path, preserve_identity=True)
+    upper, lower = load_inclusion_coordinates(tmp_path)
 
     assert [landmark.identifier for landmark in upper] == ["A/1", "A/2", "B/1"]
     assert upper[0] == ProteinLandmark("A", "1", 21, 350)
     assert lower == [["12", "120"]]
-    assert load_inclusion_coordinates(tmp_path) == [
-        [["21", "350", "23", "10"], ["14", "90"]],
-        [["12", "120"]],
-    ]
 
 
 @pytest.mark.parametrize(("row", "message"), [

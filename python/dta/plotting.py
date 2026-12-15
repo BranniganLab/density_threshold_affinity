@@ -636,7 +636,7 @@ def make_heatmap(
         lattice. One list item per heatmap.
     landmarks : list
         One collection of landmarks per heatmap. Pass ProteinLandmark records
-        from ``load_inclusion_coordinates(..., preserve_identity=True)`` to show
+        from ``load_inclusion_coordinates()`` to show
         chain labels and colors, or pass coordinate rows for unlabeled markers.
     heatmap_settings : HeatmapSettings object
         Contains all of the auxiliary information needed to plot heatmaps.
