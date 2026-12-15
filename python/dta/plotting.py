@@ -371,7 +371,13 @@ def _add_landmark_legends(fig, visible_landmarks, identities, colors, shapes, la
         bounds = legend.get_window_extent().transformed(fig.transFigure.inverted())
         right = bounds.x0 - 0.02
     if legends:
-        fig.subplots_adjust(right=min(fig.subplotpars.right, right))
+        panel_right = min(fig.subplotpars.right, right)
+        if panel_right <= fig.subplotpars.left:
+            raise ValueError(
+                "The landmark legends leave no horizontal space for the heatmap panels. "
+                "Shorten occupancy_legend_title or chain_legend_title, or increase the figure width."
+            )
+        fig.subplots_adjust(right=panel_right)
 
 
 def make_colorbar(fig: plt.Figure, heatmap: QuadMesh) -> plt.Figure:

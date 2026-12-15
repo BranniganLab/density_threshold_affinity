@@ -158,6 +158,24 @@ def test_make_heatmap_uses_custom_titles_for_both_landmark_legends():
         plt.close(fig)
 
 
+def test_landmark_legends_report_when_titles_leave_no_room_for_panels():
+    """Report the legend settings before attempting to use an invalid panel width."""
+    settings = HeatmapSettings(
+        ["lipid"], ["outer"], (3, 5), PolarBinGrid(0, 40, 4, 4),
+        landmark_settings=LandmarkSettings(
+            show_legend="both", occupancy_legend_title="Occupancy legend for protein landmarks",
+            chain_legend_title="Chain legend for protein landmarks",
+        ),
+    )
+    fig, _ = plt.subplots(figsize=(5, 3), subplot_kw={"projection": "polar"})
+    try:
+        with pytest.raises(ValueError, match="occupancy_legend_title.*chain_legend_title"):
+            plot_landmarks_on_panels(fig, [[ProteinLandmark("A", "1", 20, 90)]], settings)
+        assert fig.subplotpars.right > fig.subplotpars.left
+    finally:
+        plt.close(fig)
+
+
 @pytest.mark.parametrize(("color_by", "show_legend"), [("chain", "occupancy"), ("occupancy", "chain")])
 def test_single_landmark_legend_must_match_coloring_mode(color_by, show_legend):
     """Report the mismatch and the valid replacements before drawing markers."""
