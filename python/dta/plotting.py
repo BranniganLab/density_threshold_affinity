@@ -66,8 +66,9 @@ class HeatmapSettings:
         the largest finite positive visible value across panels for density.
     show_legend : {"occupancy", "chain", "both", "none"}, optional
         Shared landmark legends to show at the right. Defaults to "occupancy".
-        A legend for the identity outside ``color_by`` uses marker shapes.
-        Coordinate-only landmarks have no identities for a legend.
+        A single legend must match ``color_by``. With "both", the other
+        identity uses marker shapes. Coordinate-only landmarks have no
+        identities for a legend.
     occupancy_legend_title : str, optional
         Title for the occupancy legend. Defaults to "Occupancy".
     chain_legend_title : str, optional
@@ -259,6 +260,11 @@ def plot_landmarks_on_panels(
         raise ValueError("color_by must be 'occupancy' or 'chain'.")
     if show_legend not in ("occupancy", "chain", "both", "none"):
         raise ValueError("show_legend must be 'occupancy', 'chain', 'both', or 'none'.")
+    if show_legend in identity_fields and show_legend != color_by:
+        raise ValueError(
+            f"show_legend={show_legend!r} does not match color_by={color_by!r}. "
+            f"Use show_legend={color_by!r}, 'both', or 'none'."
+        )
 
     shape_by = "chain" if color_by == "occupancy" else "occupancy"
     color_field = identity_fields[color_by]
@@ -281,7 +287,7 @@ def plot_landmarks_on_panels(
         raise ValueError(f"landmark_colors must provide one color per {color_by}.")
     colors = {identity: palette[i % len(palette)] for i, identity in enumerate(identities[color_by])}
     shapes = {}
-    if show_legend in (shape_by, "both"):
+    if show_legend == "both":
         markers = DEFAULT_LANDMARK_MARKERS
         shapes = {
             identity: markers[i] if i < len(markers) else (i - len(markers) + 5, 1, 0)

@@ -245,7 +245,7 @@ def test_heatmap_landmark_color_settings(color_by_row):
     palette = ["gold", "navy", "teal"]
     settings = HeatmapSettings(
         ["lipid"], ["leaflet"], (4, 4), PolarBinGrid(0, 40, 4, 4),
-        first_radial_bin=2, landmark_colors=palette,
+        first_radial_bin=2, landmark_colors=palette, show_legend="none",
     )
     settings.colormap = make_custom_colormap()
     settings.color_by = "chain" if color_by_row else "occupancy"
@@ -305,7 +305,7 @@ def test_heatmap_default_landmark_colors_extend_past_seven(color_by_row):
     landmarks = coordinates if color_by_row else coordinates.ravel()
     settings = HeatmapSettings(
         ["lipid"], ["leaflet"], (4, 4), PolarBinGrid(0, 12, 12, 4),
-        color_by="chain" if color_by_row else "occupancy",
+        color_by="chain" if color_by_row else "occupancy", show_legend="none",
     )
     data = np.ones((12, 4))
     fig, axes = make_heatmap([data], [landmarks], settings)

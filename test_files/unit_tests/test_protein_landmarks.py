@@ -7,7 +7,7 @@ import numpy as np
 import pytest
 
 from dta.bin_logic import PolarBinGrid
-from dta.plotting import HeatmapSettings, make_heatmap
+from dta.plotting import HeatmapSettings, make_heatmap, plot_landmarks_on_panels
 from dta.protein_landmarks import ProteinLandmark, parse_protein_landmarks
 from dta.utils import load_inclusion_coordinates
 
@@ -40,8 +40,10 @@ def test_parse_protein_landmarks_rejects_invalid_records(row, message):
         parse_protein_landmarks(["# header", row])
 
 
-@pytest.mark.parametrize("color_by", ["occupancy", "chain"])
-@pytest.mark.parametrize("show_legend", ["occupancy", "chain", "both", "none"])
+@pytest.mark.parametrize(("color_by", "show_legend"), [
+    ("occupancy", "occupancy"), ("occupancy", "both"), ("occupancy", "none"),
+    ("chain", "chain"), ("chain", "both"), ("chain", "none"),
+])
 def test_make_heatmap_landmark_legends_match_marker_encodings(color_by, show_legend):
     """Match visible groups to their shared color and shape keys."""
     settings = HeatmapSettings(
@@ -58,7 +60,7 @@ def test_make_heatmap_landmark_legends_match_marker_encodings(color_by, show_leg
     }
     shape_keys = {"occupancy": {"1": "o", "2": "s", "10": "D"}, "chain": {"A": "o", "B": "s"}}
     shape_by = "chain" if color_by == "occupancy" else "occupancy"
-    use_shapes = show_legend in (shape_by, "both")
+    use_shapes = show_legend == "both"
 
     fig, axes = make_heatmap([np.ones((4, 4))] * 2, [upper, lower], settings)
     try:
@@ -115,5 +117,22 @@ def test_make_heatmap_uses_custom_titles_for_both_landmark_legends():
         assert [[text.get_text() for text in legend.get_texts()] for legend in fig.legends] == [
             ["1", "2"], ["A", "B"],
         ]
+    finally:
+        plt.close(fig)
+
+
+@pytest.mark.parametrize(("color_by", "show_legend"), [("chain", "occupancy"), ("occupancy", "chain")])
+def test_single_landmark_legend_must_match_coloring_mode(color_by, show_legend):
+    """Report the mismatch and the valid replacements before drawing markers."""
+    settings = HeatmapSettings(
+        ["lipid"], ["outer"], (3, 5), PolarBinGrid(0, 40, 4, 4),
+        color_by=color_by, show_legend=show_legend,
+    )
+    fig, ax = plt.subplots(subplot_kw={"projection": "polar"})
+    try:
+        message = f"show_legend={show_legend!r} does not match color_by={color_by!r}"
+        with pytest.raises(ValueError, match=message):
+            plot_landmarks_on_panels(fig, [[ProteinLandmark("A", "1", 20, 90)]], settings)
+        assert not ax.collections
     finally:
         plt.close(fig)
