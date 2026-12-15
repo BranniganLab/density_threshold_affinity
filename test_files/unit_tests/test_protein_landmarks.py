@@ -100,3 +100,20 @@ def test_make_heatmap_landmark_legends_match_marker_encodings(color_by, show_leg
             last_right = bounds.x1
     finally:
         plt.close(fig)
+
+
+def test_make_heatmap_uses_custom_titles_for_both_landmark_legends():
+    """Customize legend titles while retaining chain and occupancy labels."""
+    settings = HeatmapSettings(
+        ["lipid"], ["outer"], (3, 5), PolarBinGrid(0, 40, 4, 4),
+        show_legend="both", occupancy_legend_title="Helix", chain_legend_title="Subunit",
+    )
+    landmarks = parse_protein_landmarks(["A/1: 20 90", "B/2: 25 180"])
+    fig, _ = make_heatmap([np.ones((4, 4))], [landmarks], settings)
+    try:
+        assert [legend.get_title().get_text() for legend in fig.legends] == ["Helix", "Subunit"]
+        assert [[text.get_text() for text in legend.get_texts()] for legend in fig.legends] == [
+            ["1", "2"], ["A", "B"],
+        ]
+    finally:
+        plt.close(fig)

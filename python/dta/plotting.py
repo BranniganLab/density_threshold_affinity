@@ -68,6 +68,10 @@ class HeatmapSettings:
         Shared landmark legends to show at the right. Defaults to "occupancy".
         A legend for the identity outside ``color_by`` uses marker shapes.
         Coordinate-only landmarks have no identities for a legend.
+    occupancy_legend_title : str, optional
+        Title for the occupancy legend. Defaults to "Occupancy".
+    chain_legend_title : str, optional
+        Title for the chain legend. Defaults to "Chain".
     """
 
     row_names: list
@@ -80,6 +84,8 @@ class HeatmapSettings:
     colormap: mpl.colors.Colormap | None = None
     colorbar_max: float | None = None
     show_legend: Literal["occupancy", "chain", "both", "none"] = "occupancy"
+    occupancy_legend_title: str = "Occupancy"
+    chain_legend_title: str = "Chain"
 
     def __post_init__(self):
         """Validate the layout."""
@@ -302,6 +308,10 @@ def plot_landmarks_on_panels(
                 r_min=visible_radius,
             )
 
+    titles = {
+        "occupancy": heatmap_settings.occupancy_legend_title,
+        "chain": heatmap_settings.chain_legend_title,
+    }
     legends = []
     for mode, field in identity_fields.items():
         if show_legend not in (mode, "both"):
@@ -320,7 +330,7 @@ def plot_landmarks_on_panels(
                     markeredgecolor=(red * 0.5, green * 0.5, blue * 0.5, alpha),
                 ))
             legends.append(fig.legend(
-                handles, labels, title=mode.capitalize(), loc="center right",
+                handles, labels, title=titles[mode], loc="center right",
                 bbox_to_anchor=(0.98, 0.5), borderaxespad=0, frameon=False, fontsize="small",
             ))
 
