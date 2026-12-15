@@ -39,36 +39,55 @@ def test_parse_protein_landmarks_rejects_invalid_records(row, message):
         parse_protein_landmarks(["# header", row])
 
 
+@pytest.mark.parametrize("color_by_chain", [False, True])
 @pytest.mark.parametrize("hide_legend", [False, True])
-def test_make_heatmap_uses_one_figure_legend_for_visible_chains(hide_legend):
-    """Show a shared legend by default and keep marker colors without it."""
+def test_make_heatmap_legend_matches_landmark_colors(color_by_chain, hide_legend):
+    """Color by the selected identity and list visible groups once across panels."""
     settings = HeatmapSettings(
         ["lipid"], ["upper", "lower"], (4, 8), PolarBinGrid(0, 40, 4, 4),
-        first_radial_bin=2, landmark_colors=["purple", "green", "orange"],
+        first_radial_bin=2, landmark_colors=["purple", "green", "orange", "blue"],
     )
+    if color_by_chain:
+        settings.color_landmarks_by_row = True
     if hide_legend:
-        settings.show_chain_legend = False
-    upper = parse_protein_landmarks(["B/1: 24 180", "A/1: 24 350 A/2: 24 10 A/3: 5 180"])
-    lower = parse_protein_landmarks(["A/1: 20 45", "B/1: 31 180", "C/1: 5 270"])
+        settings.show_landmark_legend = False
+    upper = parse_protein_landmarks(["B/1: 24 180", "A/1: 25 350 A/2: 26 10 A/10: 27 30 A/3: 5 180"])
+    lower = parse_protein_landmarks(["A/1: 20 45", "B/2: 31 180", "C/1: 5 270"])
     fig, axes = make_heatmap([np.ones((4, 4))] * 2, [upper, lower], settings)
     try:
         fig.canvas.draw()
         assert [text.get_text() for text in axes[0].texts] == ["lipid"]
         assert not axes[1].texts
-        np.testing.assert_allclose(axes[0].collections[1].get_offsets()[:, 1], [24, 24])
-        np.testing.assert_allclose(axes[1].collections[0].get_offsets()[:, 1], [20])
+        if color_by_chain:
+            legend_title = "Chain"
+            legend_colors = {"A": "purple", "B": "green"}
+            panel_colors = [
+                {24: "green", 25: "purple", 26: "purple", 27: "purple"},
+                {20: "purple", 31: "green"},
+            ]
+        else:
+            legend_title = "Occupancy"
+            legend_colors = {"1": "purple", "2": "green", "10": "blue"}
+            panel_colors = [
+                {24: "purple", 25: "purple", 26: "green", 27: "blue"},
+                {20: "purple", 31: "green"},
+            ]
 
-        colors = ["purple", "green"]
-        for color, upper_index, lower_index in zip(colors, [1, 0], [0, 1], strict=True):
-            np.testing.assert_allclose(axes[0].collections[upper_index].get_facecolors(), [to_rgba(color)])
-            np.testing.assert_allclose(axes[1].collections[lower_index].get_facecolors(), [to_rgba(color)])
+        for ax, expected in zip(axes, panel_colors, strict=True):
+            colors = {
+                radius: tuple(markers.get_facecolors()[0])
+                for markers in ax.collections[:-1]
+                for radius in markers.get_offsets()[:, 1]
+            }
+            assert colors == {radius: to_rgba(color) for radius, color in expected.items()}
 
         if hide_legend:
             assert not fig.legends
         else:
             legend, = fig.legends
-            assert [text.get_text() for text in legend.get_texts()] == ["A", "B"]
-            for handle, color in zip(legend.legend_handles, colors, strict=True):
+            assert legend.get_title().get_text() == legend_title
+            assert [text.get_text() for text in legend.get_texts()] == list(legend_colors)
+            for handle, color in zip(legend.legend_handles, legend_colors.values(), strict=True):
                 np.testing.assert_allclose(handle.get_facecolors(), [to_rgba(color)])
             legend_bounds = legend.get_window_extent()
             assert legend_bounds.x0 > max(ax.bbox.x1 for ax in axes)
