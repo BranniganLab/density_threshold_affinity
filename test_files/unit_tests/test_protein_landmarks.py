@@ -15,14 +15,14 @@ from dta.utils import load_inclusion_coordinates
 def test_load_inclusion_coordinates_preserves_chain_and_occupancy(tmp_path):
     """Preserve full IDs from labeled files while supporting coordinate rows."""
     (tmp_path / "Protein_coords_upr.dat").write_text(
-        "# chain/occupancy: radius theta\nA/1: 21 350 A/2: 23 10\n\nB/1: 14 90\n",
+        "# chain/occupancy: radius theta\nA/1: 21 350 A/2.5: 23 10\n\nB/1: 14 90\n",
         encoding="utf-8",
     )
     (tmp_path / "Protein_coords_lwr.dat").write_text("12 120\n", encoding="utf-8")
 
     upper, lower = load_inclusion_coordinates(tmp_path)
 
-    assert [landmark.identifier for landmark in upper] == ["A/1", "A/2", "B/1"]
+    assert [landmark.identifier for landmark in upper] == ["A/1", "A/2.5", "B/1"]
     assert upper[0] == ProteinLandmark("A", "1", 21, 350)
     assert lower == [["12", "120"]]
 
@@ -30,6 +30,8 @@ def test_load_inclusion_coordinates_preserves_chain_and_occupancy(tmp_path):
 @pytest.mark.parametrize(("row", "message"), [
     ("A/1: 21", "expected groups"),
     ("A/: 21 350", "expected chain/occupancy"),
+    ("A/helix: 21 350", "must be numeric"),
+    ("A/nan: 21 350", "must be finite"),
     ("A/1: 21 350 A/1: 22 10", "duplicate landmark"),
     ("A/1: nan 350", "finite nonnegative radius"),
     ("A/1: 21 inf", "finite angle"),

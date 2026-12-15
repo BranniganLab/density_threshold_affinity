@@ -289,8 +289,8 @@ def plot_landmarks_on_panels(
     # Include hidden identities in the assignments so changing the cutoff keeps colors and shapes.
     identities = {
         mode: sorted(
-            {getattr(item, attribute) for item in named_landmarks},
-            key=_occupancy_sort_key if mode == "occupancy" else None,
+            dict.fromkeys(getattr(item, attribute) for item in named_landmarks),
+            key=float if mode == "occupancy" else None,
         )
         for mode, attribute in _LANDMARK_IDENTITY_FIELDS.items()
     }
@@ -381,15 +381,6 @@ def _add_landmark_legends(fig, visible_landmarks, identities, colors, shapes, la
         right = bounds.x0 - 0.02
     if legends:
         fig.subplots_adjust(right=min(fig.subplotpars.right, right))
-
-
-def _occupancy_sort_key(label):
-    """Sort numeric occupancies by value, followed by other labels."""
-    try:
-        value = float(label)
-    except ValueError:
-        return (1, 0, label)
-    return (0, value, label) if np.isfinite(value) else (1, 0, label)
 
 
 def make_colorbar(fig: plt.Figure, heatmap: QuadMesh) -> plt.Figure:

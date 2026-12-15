@@ -7,7 +7,10 @@ import math
 
 @dataclass(frozen=True)
 class ProteinLandmark:
-    """One chain/occupancy position with a radius and an angle in degrees."""
+    """One chain/occupancy position with a radius and an angle in degrees.
+
+    Occupancy is a numeric string in the same form as the Tcl identifier.
+    """
 
     chain_id: str
     occupancy: str
@@ -40,6 +43,13 @@ def parse_protein_landmarks(lines: Iterable[str]) -> list[ProteinLandmark]:
                 raise ValueError(f"Line {line_number}: expected chain/occupancy:, got {label!r}.")
             if identifier in identifiers:
                 raise ValueError(f"Line {line_number}: duplicate landmark {identifier!r}.")
+
+            try:
+                occupancy_value = float(occupancy)
+            except ValueError as error:
+                raise ValueError(f"Line {line_number}: occupancy in {identifier!r} must be numeric.") from error
+            if not math.isfinite(occupancy_value):
+                raise ValueError(f"Line {line_number}: occupancy in {identifier!r} must be finite.")
 
             try:
                 radius, theta = float(radius), float(theta)
