@@ -13,18 +13,41 @@ from dta.utils import load_inclusion_coordinates
 
 
 def test_load_inclusion_coordinates_preserves_chain_and_occupancy(tmp_path):
-    """Preserve full IDs from labeled files while supporting coordinate rows."""
+    """Preserve full IDs from both leaflet files."""
     (tmp_path / "Protein_coords_upr.dat").write_text(
         "# chain/occupancy: radius theta\nA/1: 21 350 A/2.5: 23 10\n\nB/1: 14 90\n",
         encoding="utf-8",
     )
-    (tmp_path / "Protein_coords_lwr.dat").write_text("12 120\n", encoding="utf-8")
+    (tmp_path / "Protein_coords_lwr.dat").write_text("C/2: 12 120\n", encoding="utf-8")
 
     upper, lower = load_inclusion_coordinates(tmp_path)
 
     assert [landmark.identifier for landmark in upper] == ["A/1", "A/2.5", "B/1"]
     assert upper[0] == ProteinLandmark("A", "1", 21, 350)
-    assert lower == [["12", "120"]]
+    assert lower == [ProteinLandmark("C", "2", 12, 120)]
+
+
+def test_load_inclusion_coordinates_requires_landmark_ids(tmp_path):
+    """Reject unlabeled positions and report which file needs identities."""
+    path = tmp_path / "Protein_coords_upr.dat"
+    path.write_text("12 120 14 150\n", encoding="utf-8")
+
+    with pytest.raises(ValueError, match=r"Protein_coords_upr\.dat: Line 1:"):
+        load_inclusion_coordinates(tmp_path)
+
+
+def test_plot_landmarks_on_panels_requires_landmark_records():
+    """Reject unlabeled positions while accepting a panel without landmarks."""
+    settings = HeatmapSettings(["lipid"], ["outer"], (3, 5), PolarBinGrid(0, 40, 4, 4))
+    fig, ax = plt.subplots(subplot_kw={"projection": "polar"})
+    try:
+        with pytest.raises(TypeError, match="Each panel must contain ProteinLandmark records"):
+            plot_landmarks_on_panels(fig, [[12, 120]], settings)
+        assert plot_landmarks_on_panels(fig, [[]], settings) is fig
+        assert not ax.collections
+        assert not fig.legends
+    finally:
+        plt.close(fig)
 
 
 @pytest.mark.parametrize(("row", "message"), [

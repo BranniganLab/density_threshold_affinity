@@ -39,16 +39,14 @@ class LandmarkSettings:
     Attributes
     ----------
     landmark_colors : list of colors or None, optional
-        Colors for landmark markers. For named landmarks, one color per chain
-        or occupancy in sorted order across the figure. None uses the default palette.
+        One color per chain or occupancy in sorted order across the figure.
+        None uses the default palette.
     color_by : {"occupancy", "chain"}, optional
-        Color named landmarks by occupancy (default) or chain. For coordinate-only
-        input, these modes color by marker position within rows or by row.
+        Color landmarks by occupancy (default) or chain.
     show_legend : {"occupancy", "chain", "both", "none"}, optional
         Shared landmark legends to show at the right. Defaults to "occupancy".
         A single legend must match ``color_by``. With "both", the other
-        identity uses marker shapes. Coordinate-only landmarks have no
-        identities for a legend.
+        identity uses marker shapes.
     occupancy_legend_title : str, optional
         Title for the occupancy legend. Defaults to "Occupancy".
     chain_legend_title : str, optional
@@ -250,7 +248,7 @@ def create_heatmap_figure_and_axes(heatmap_settings: HeatmapSettings) -> plt.Fig
 
 
 def plot_landmarks_on_panels(
-    fig: plt.Figure, landmarks: list, heatmap_settings: HeatmapSettings
+    fig: plt.Figure, landmarks: list[list[ProteinLandmark]], heatmap_settings: HeatmapSettings
 ):
     """
     Plot landmark locations on each panel present in the figure.
@@ -260,7 +258,7 @@ def plot_landmarks_on_panels(
     fig : matplotlib Figure object
         The Figure containing your heatmap panels.
     landmarks : list
-        One collection of ProteinLandmark records or coordinate rows per panel.
+        One collection of ProteinLandmark records per panel. Use an empty list for a panel without landmarks.
     heatmap_settings : HeatmapSettings
         Supplies landmark settings and the minimum visible radius.
 
@@ -275,24 +273,20 @@ def plot_landmarks_on_panels(
     if len(landmarks) != len(fig.axes):
         raise RuntimeError("Need to provide as many sets of landmarks as there are axes.")
 
-    named_panels = [
-        isinstance(panel, (list, tuple)) and all(isinstance(item, ProteinLandmark) for item in panel)
-        for panel in landmarks
-    ]
     landmark_settings = heatmap_settings.landmark_settings
     landmark_settings.validate()
     color_by = landmark_settings.color_by
     shape_by = "chain" if color_by == "occupancy" else "occupancy"
     visible_radius = heatmap_settings.r_min
-    named_landmarks = [item for panel, named in zip(landmarks, named_panels, strict=True)
-                       if named for item in panel]
+    for panel in landmarks:
+        if not isinstance(panel, (list, tuple)) or not all(isinstance(item, ProteinLandmark) for item in panel):
+            raise TypeError("Each panel must contain ProteinLandmark records.")
+
+    all_landmarks = [item for panel in landmarks for item in panel]
     # Include hidden identities in the assignments so changing the cutoff keeps colors and shapes.
     identities = {
-        mode: sorted(
-            dict.fromkeys(getattr(item, attribute) for item in named_landmarks),
-            key=float if mode == "occupancy" else None,
-        )
-        for mode, attribute in _LANDMARK_IDENTITY_FIELDS.items()
+        "occupancy": sorted(dict.fromkeys(item.occupancy for item in all_landmarks), key=float),
+        "chain": sorted({item.chain_id for item in all_landmarks}),
     }
     palette = landmark_settings.landmark_colors
     if palette is None:
@@ -309,24 +303,17 @@ def plot_landmarks_on_panels(
         }
 
     visible_landmarks = []
-    for ax, panel, named in zip(fig.axes, landmarks, named_panels, strict=True):
-        if named:
-            visible_landmarks.extend(_plot_named_landmarks(
-                ax, panel, visible_radius, color_by, colors, shapes,
-            ))
-        else:
-            plot_landmarks(
-                landmarks=panel, color_by_row=color_by == "chain", ax=ax, markersize=50,
-                colorlist=landmark_settings.landmark_colors,
-                r_min=visible_radius,
-            )
+    for ax, panel in zip(fig.axes, landmarks, strict=True):
+        visible_landmarks.extend(_draw_panel_landmarks(
+            ax, panel, visible_radius, color_by, colors, shapes,
+        ))
 
     _add_landmark_legends(fig, visible_landmarks, identities, colors, shapes, landmark_settings)
     return fig
 
 
-def _plot_named_landmarks(ax, landmarks, visible_radius, color_by, colors, shapes):
-    """Draw visible named landmarks on one panel and return the records drawn."""
+def _draw_panel_landmarks(ax, landmarks, visible_radius, color_by, colors, shapes):
+    """Draw visible landmarks on one panel and return the records drawn."""
     shape_by = "chain" if color_by == "occupancy" else "occupancy"
     color_field = _LANDMARK_IDENTITY_FIELDS[color_by]
     shape_field = _LANDMARK_IDENTITY_FIELDS[shape_by]
@@ -337,9 +324,13 @@ def _plot_named_landmarks(ax, landmarks, visible_radius, color_by, colors, shape
         marker = shapes.get(getattr(item, shape_field), "o")
         positions_by_style[color_id, marker].append((item.radius, item.theta))
     for (color_id, marker), positions in positions_by_style.items():
-        plot_landmarks(
-            np.ravel(positions), True, ax,
-            markersize=50, colorlist=[colors[color_id]], marker=marker,
+        radii, angles = np.asarray(positions).T
+        red, green, blue, alpha = mpl.colors.to_rgba(colors[color_id])
+        ax.scatter(
+            np.deg2rad(angles), radii, s=50, marker=marker,
+            facecolors=[(red, green, blue, alpha)],
+            edgecolors=[(red * 0.5, green * 0.5, blue * 0.5, alpha)],
+            linewidths=1.0, zorder=1,
         )
     return visible
 
@@ -640,82 +631,6 @@ def calc_x_50(deltaG, error, temperature):
     return x_50, err_on_x_50
 
 
-def plot_landmarks(landmarks, color_by_row, ax, markersize=3, colorlist=None, r_min=0, *, marker=None):
-    """Draw colored landmark markers on a polar axes, hiding those below r_min.
-
-    Parameters
-    ----------
-    landmarks : array-like
-        Each input row is a group of landmark coordinates, alternating radius
-        and angle:
-        [radius_1, angle_1, radius_2, angle_2, ...]. Angles are in degrees;
-        radii use the same units as the density grid. A single flat row is
-        also accepted.
-    color_by_row : bool
-        True: every marker in input row i uses colorlist[i].
-        False: marker j in every row uses colorlist[j].
-    ax : matplotlib.axes.Axes
-        Polar axes on which to draw the markers.
-    markersize : float, optional
-        Marker area in points squared, passed to scatter as s. Default is 3.
-    colorlist : list of colors, optional
-        One color per input row if color_by_row is True; otherwise one color per
-        landmark position. The default palette starts with blue, cyan, green,
-        purple, brown, olive, and orange, then adds red, pink, and gray. It
-        repeats as needed. Hiding a landmark does not reassign colors.
-    r_min : float, optional
-        Minimum visible radius. Markers exactly at this radius are included.
-        Defaults to 0.
-    marker : matplotlib marker, optional
-        Shape for this group of landmarks. None uses the Matplotlib scatter default.
-
-    Returns
-    -------
-    matplotlib.axes.Axes
-        The supplied axes with landmark markers added. Each marker has a
-        1.0-point outline whose RGB values are half its fill color's RGB
-        values; opacity is preserved.
-    """
-    # Treat a flat coordinate list as one row; preserve existing rows.
-    coordinate_rows = np.atleast_2d(np.asarray(landmarks, dtype=float))
-    if colorlist is None:
-        n_rows, n_coordinates = coordinate_rows.shape
-        n_colors = n_rows if color_by_row else n_coordinates // 2
-        colorlist = [DEFAULT_LANDMARK_COLORS[i % len(DEFAULT_LANDMARK_COLORS)] for i in range(n_colors)]
-
-    for row_index, row_coordinates in enumerate(coordinate_rows):
-        # Turn [radius, angle, radius, angle, ...] into one pair per landmark.
-        landmark_positions = row_coordinates.reshape(-1, 2)
-        radii = landmark_positions[:, 0]
-        angles_degrees = landmark_positions[:, 1]
-        visible_landmarks = radii >= r_min
-
-        # Assign colors before filtering so hidden landmarks keep their slots.
-        if color_by_row:
-            fill_colors = mpl.colors.to_rgba_array(colorlist[row_index])
-        else:
-            colors_by_landmark = mpl.colors.to_rgba_array(colorlist[:len(radii)])
-            fill_colors = colors_by_landmark[visible_landmarks]
-
-        # Darken red, green and blue by 50%, leaving opacity unchanged.
-        outline_colors = [
-            (red * 0.5, green * 0.5, blue * 0.5, opacity)
-            for red, green, blue, opacity in fill_colors
-        ]
-
-        ax.scatter(
-            x=np.deg2rad(angles_degrees[visible_landmarks]),
-            y=radii[visible_landmarks],
-            s=markersize,
-            marker=marker,
-            color=fill_colors,
-            edgecolors=outline_colors,
-            linewidths=1.0,
-            zorder=1,
-        )
-    return ax
-
-
 def make_heatmap(
     maps, landmarks, heatmap_settings,
     *, quantity: Literal["enrichment", "density"] = "enrichment",
@@ -729,9 +644,9 @@ def make_heatmap(
         A list of 2d ndarrays containing enrichment values for each bin in the
         lattice. One list item per heatmap.
     landmarks : list
-        One collection of landmarks per heatmap. Pass ProteinLandmark records
-        from ``load_inclusion_coordinates()`` to color markers by occupancy
-        or chain. Coordinate rows also work.
+        One collection of ProteinLandmark records per heatmap. Use
+        ``load_inclusion_coordinates()`` to read the landmarks from Tcl output.
+        Pass an empty list for a panel without landmarks.
     heatmap_settings : HeatmapSettings object
         Contains all of the auxiliary information needed to plot heatmaps.
     quantity : {"enrichment", "density"}, optional

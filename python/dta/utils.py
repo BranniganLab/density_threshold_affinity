@@ -120,10 +120,9 @@ def calculate_hist_mean(counts_data):
 def load_inclusion_coordinates(directory):
     """Load upper- and lower-leaflet backbone coordinates from a directory.
 
-    Files containing chain/occupancy identifiers return lists of
-    ProteinLandmark records. Coordinate-only files return rows of alternating
-    radii and angles in degrees. A missing leaflet is represented by an empty
-    list. Raise FileNotFoundError if both are missing.
+    Each landmark must have a chain/occupancy ID. Return one list of
+    ProteinLandmark records per leaflet. A missing leaflet is represented
+    by an empty list. Raise FileNotFoundError if both are missing.
     """
     path = validate_path(directory)
     leaflets = []
@@ -141,17 +140,10 @@ def load_inclusion_coordinates(directory):
             leaflets.append([])
             continue
 
-        if any(
-            "/" in line or ":" in line
-            for line in lines
-            if not line.lstrip().startswith("#")
-        ):
-            try:
-                leaflets.append(parse_protein_landmarks(lines))
-            except ValueError as error:
-                raise ValueError(f"{filename}: {error}") from error
-        else:
-            leaflets.append(remove_vals_that_match_substring(lines, "/"))
+        try:
+            leaflets.append(parse_protein_landmarks(lines))
+        except ValueError as error:
+            raise ValueError(f"{filename}: {error}") from error
     return leaflets
 
 
