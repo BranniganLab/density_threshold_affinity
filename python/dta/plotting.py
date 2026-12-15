@@ -29,6 +29,7 @@ DEFAULT_LANDMARK_COLORS = (
     "tab:brown", "tab:olive", "tab:orange", "tab:red", "tab:pink", "tab:gray",
 )
 DEFAULT_LANDMARK_MARKERS = ("o", "s", "^", "D", "P", "X", "v", "<", ">", "p", "h", "*")
+_LANDMARK_IDENTITY_FIELDS = {"occupancy": "occupancy", "chain": "chain_id"}
 
 
 @dataclass
@@ -281,12 +282,7 @@ def plot_landmarks_on_panels(
     landmark_settings = heatmap_settings.landmark_settings
     landmark_settings.validate()
     color_by = landmark_settings.color_by
-    show_legend = landmark_settings.show_legend
-    identity_fields = {"occupancy": "occupancy", "chain": "chain_id"}
-
     shape_by = "chain" if color_by == "occupancy" else "occupancy"
-    color_field = identity_fields[color_by]
-    shape_field = identity_fields[shape_by]
     visible_radius = heatmap_settings.r_min
     named_landmarks = [item for panel, named in zip(landmarks, named_panels, strict=True)
                        if named for item in panel]
@@ -296,7 +292,7 @@ def plot_landmarks_on_panels(
             {getattr(item, attribute) for item in named_landmarks},
             key=_occupancy_sort_key if mode == "occupancy" else None,
         )
-        for mode, attribute in identity_fields.items()
+        for mode, attribute in _LANDMARK_IDENTITY_FIELDS.items()
     }
     palette = landmark_settings.landmark_colors
     if palette is None:
@@ -305,26 +301,19 @@ def plot_landmarks_on_panels(
         raise ValueError(f"landmark_colors must provide one color per {color_by}.")
     colors = {identity: palette[i % len(palette)] for i, identity in enumerate(identities[color_by])}
     shapes = {}
-    if show_legend == "both":
+    if landmark_settings.show_legend == "both":
         markers = DEFAULT_LANDMARK_MARKERS
         shapes = {
             identity: markers[i] if i < len(markers) else (i - len(markers) + 5, 1, 0)
             for i, identity in enumerate(identities[shape_by])
         }
 
+    visible_landmarks = []
     for ax, panel, named in zip(fig.axes, landmarks, named_panels, strict=True):
         if named:
-            positions_by_style = defaultdict(list)
-            for item in panel:
-                if item.radius >= visible_radius:
-                    color_id = getattr(item, color_field)
-                    marker = shapes.get(getattr(item, shape_field), "o")
-                    positions_by_style[color_id, marker].append((item.radius, item.theta))
-            for (color_id, marker), positions in positions_by_style.items():
-                plot_landmarks(
-                    np.ravel(positions), True, ax,
-                    markersize=50, colorlist=[colors[color_id]], marker=marker,
-                )
+            visible_landmarks.extend(_plot_named_landmarks(
+                ax, panel, visible_radius, color_by, colors, shapes,
+            ))
         else:
             plot_landmarks(
                 landmarks=panel, color_by_row=color_by == "chain", ax=ax, markersize=50,
@@ -332,15 +321,42 @@ def plot_landmarks_on_panels(
                 r_min=visible_radius,
             )
 
+    _add_landmark_legends(fig, visible_landmarks, identities, colors, shapes, landmark_settings)
+    return fig
+
+
+def _plot_named_landmarks(ax, landmarks, visible_radius, color_by, colors, shapes):
+    """Draw visible named landmarks on one panel and return the records drawn."""
+    shape_by = "chain" if color_by == "occupancy" else "occupancy"
+    color_field = _LANDMARK_IDENTITY_FIELDS[color_by]
+    shape_field = _LANDMARK_IDENTITY_FIELDS[shape_by]
+    visible = [item for item in landmarks if item.radius >= visible_radius]
+    positions_by_style = defaultdict(list)
+    for item in visible:
+        color_id = getattr(item, color_field)
+        marker = shapes.get(getattr(item, shape_field), "o")
+        positions_by_style[color_id, marker].append((item.radius, item.theta))
+    for (color_id, marker), positions in positions_by_style.items():
+        plot_landmarks(
+            np.ravel(positions), True, ax,
+            markersize=50, colorlist=[colors[color_id]], marker=marker,
+        )
+    return visible
+
+
+def _add_landmark_legends(fig, visible_landmarks, identities, colors, shapes, landmark_settings):
+    """Place the requested legends for drawn landmarks beside the heatmap panels."""
+    color_by = landmark_settings.color_by
+    show_legend = landmark_settings.show_legend
     titles = {
         "occupancy": landmark_settings.occupancy_legend_title,
         "chain": landmark_settings.chain_legend_title,
     }
     legends = []
-    for mode, attribute in identity_fields.items():
+    for mode, attribute in _LANDMARK_IDENTITY_FIELDS.items():
         if show_legend not in (mode, "both"):
             continue
-        visible = {getattr(item, attribute) for item in named_landmarks if item.radius >= visible_radius}
+        visible = {getattr(item, attribute) for item in visible_landmarks}
         labels = [identity for identity in identities[mode] if identity in visible]
         if labels:
             handles = []
@@ -365,7 +381,6 @@ def plot_landmarks_on_panels(
         right = bounds.x0 - 0.02
     if legends:
         fig.subplots_adjust(right=min(fig.subplotpars.right, right))
-    return fig
 
 
 def _occupancy_sort_key(label):
