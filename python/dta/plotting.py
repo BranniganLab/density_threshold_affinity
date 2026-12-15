@@ -645,7 +645,7 @@ def make_heatmap(
         lattice. One list item per heatmap.
     landmarks : list
         One collection of ProteinLandmark records per heatmap. Use
-        ``load_inclusion_coordinates()`` to read the landmarks from Tcl output.
+        ``load_inclusion_coordinates(directory, filename_stem)`` to read Tcl output.
         Pass an empty list for a panel without landmarks.
     heatmap_settings : HeatmapSettings object
         Contains all of the auxiliary information needed to plot heatmaps.

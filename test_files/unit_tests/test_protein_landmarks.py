@@ -13,27 +13,34 @@ from dta.utils import load_inclusion_coordinates
 
 
 def test_load_inclusion_coordinates_preserves_chain_and_occupancy(tmp_path):
-    """Preserve full IDs from both leaflet files."""
-    (tmp_path / "Protein_coords_upr.dat").write_text(
+    """Load only the leaflet files for the selected count-file stem."""
+    (tmp_path / "CL.Protein_coords_upr.dat").write_text(
         "# chain/occupancy: radius theta\nA/1: 21 350 A/2.5: 23 10\n\nB/1: 14 90\n",
         encoding="utf-8",
     )
-    (tmp_path / "Protein_coords_lwr.dat").write_text("C/2: 12 120\n", encoding="utf-8")
+    (tmp_path / "CL.Protein_coords_lwr.dat").write_text("C/2: 12 120\n", encoding="utf-8")
 
-    upper, lower = load_inclusion_coordinates(tmp_path)
+    (tmp_path / "PC.Protein_coords_upr.dat").write_text("D/1: 22 90\n", encoding="utf-8")
+    (tmp_path / "PC.Protein_coords_lwr.dat").write_text("E/3: 23 180\n", encoding="utf-8")
+
+    upper, lower = load_inclusion_coordinates(tmp_path, "CL")
 
     assert [landmark.identifier for landmark in upper] == ["A/1", "A/2.5", "B/1"]
     assert upper[0] == ProteinLandmark("A", "1", 21, 350)
     assert lower == [ProteinLandmark("C", "2", 12, 120)]
+    assert load_inclusion_coordinates(tmp_path, "PC") == [
+        [ProteinLandmark("D", "1", 22, 90)],
+        [ProteinLandmark("E", "3", 23, 180)],
+    ]
 
 
 def test_load_inclusion_coordinates_requires_landmark_ids(tmp_path):
     """Reject unlabeled positions and report which file needs identities."""
-    path = tmp_path / "Protein_coords_upr.dat"
+    path = tmp_path / "CL.Protein_coords_upr.dat"
     path.write_text("12 120 14 150\n", encoding="utf-8")
 
-    with pytest.raises(ValueError, match=r"Protein_coords_upr\.dat: Line 1:"):
-        load_inclusion_coordinates(tmp_path)
+    with pytest.raises(ValueError, match=r"CL\.Protein_coords_upr\.dat: Line 1:"):
+        load_inclusion_coordinates(tmp_path, "CL")
 
 
 def test_plot_landmarks_on_panels_requires_landmark_records():
