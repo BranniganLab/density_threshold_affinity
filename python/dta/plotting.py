@@ -5,6 +5,7 @@ Created on Mon Nov 11 14:41:24 2024.
 
 @author: js2746
 """
+from collections import defaultdict
 from dataclasses import dataclass
 from typing import Literal
 import numpy as np
@@ -19,6 +20,13 @@ from dta.Site import Site
 from dta.SymmetricSite import SymmetricSite
 from dta.SiteAcrossReplicas import SiteAcrossReplicas
 from dta.bin_logic import PolarBinGrid
+from dta.protein_landmarks import ProteinLandmark
+
+
+DEFAULT_LANDMARK_COLORS = (
+    "tab:blue", "tab:cyan", "tab:green", "tab:purple",
+    "tab:brown", "tab:olive", "tab:orange", "tab:red", "tab:pink", "tab:gray",
+)
 
 
 @dataclass
@@ -43,10 +51,12 @@ class HeatmapSettings:
         grid. Lower bins appear as a white N/A disk with a black boundary. Defaults to 0. This affects
         plotting only; input arrays, grid geometry and site indices are preserved.
     landmark_colors : list of colors or None, optional
-        Colors for landmark markers. None uses plot_landmarks' default palette.
+        Colors for landmark markers. For named landmarks, one color per chain
+        in sorted chain-ID order across the figure. None uses the default palette.
     color_landmarks_by_row : bool, optional
-        True assigns one color per coordinate row; False assigns colors by
-        marker position within each row. Defaults to False.
+        For coordinate-only landmarks, True assigns one color per row and
+        False assigns colors by marker position within each row. Defaults to
+        False. Named landmarks always use one color per chain.
     colormap : matplotlib colormap or None, optional
         Override the default palette for the selected quantity.
     colorbar_max : float or None, optional
@@ -201,7 +211,7 @@ def create_heatmap_figure_and_axes(heatmap_settings: HeatmapSettings) -> plt.Fig
 
 
 def plot_landmarks_on_panels(
-    fig: plt.Figure, landmarks: list[np.ndarray], heatmap_settings: HeatmapSettings
+    fig: plt.Figure, landmarks: list, heatmap_settings: HeatmapSettings
 ):
     """
     Plot landmark locations on each panel present in the figure.
@@ -210,8 +220,8 @@ def plot_landmarks_on_panels(
     ----------
     fig : matplotlib Figure object
         The Figure containing your heatmap panels.
-    landmarks : list of numpy ndarrays
-        List containing one set of landmark coordinates per panel.
+    landmarks : list
+        One collection of ProteinLandmark records or coordinate rows per panel.
     heatmap_settings : HeatmapSettings
         Supplies landmark colors, row-coloring mode and minimum visible radius.
 
@@ -223,17 +233,63 @@ def plot_landmarks_on_panels(
     """
     if not isinstance(landmarks, list):
         raise TypeError(f"{landmarks} must be a list instead of a {type(landmarks)}.")
-    if len(landmarks) != np.ravel(fig.axes).shape[0]:
+    if len(landmarks) != len(fig.axes):
         raise RuntimeError("Need to provide as many sets of landmarks as there are axes.")
-    for ax, landmark_set in zip(np.ravel(fig.axes), landmarks, strict=True):
-        ax = plot_landmarks(
-            landmarks=landmark_set,
-            color_by_row=heatmap_settings.color_landmarks_by_row,
-            ax=ax, markersize=50,
-            colorlist=heatmap_settings.landmark_colors,
-            r_min=heatmap_settings.r_min,
-        )
+
+    named_panels = [
+        isinstance(panel, (list, tuple)) and all(isinstance(item, ProteinLandmark) for item in panel)
+        for panel in landmarks
+    ]
+    # Include hidden chains so changing the radial cutoff cannot shift color assignments.
+    chains = sorted({
+        item.chain_id
+        for panel, named in zip(landmarks, named_panels, strict=True) if named
+        for item in panel
+    })
+    palette = heatmap_settings.landmark_colors
+    if palette is None:
+        palette = DEFAULT_LANDMARK_COLORS
+    elif len(palette) < len(chains):
+        raise ValueError("landmark_colors must provide one color per named chain.")
+    chain_colors = {chain: palette[i % len(palette)] for i, chain in enumerate(chains)}
+
+    for ax, panel, named in zip(fig.axes, landmarks, named_panels, strict=True):
+        if named:
+            _plot_named_landmarks(ax, panel, chain_colors, heatmap_settings.r_min)
+        else:
+            plot_landmarks(
+                landmarks=panel,
+                color_by_row=heatmap_settings.color_landmarks_by_row,
+                ax=ax, markersize=50,
+                colorlist=heatmap_settings.landmark_colors,
+                r_min=heatmap_settings.r_min,
+            )
     return fig
+
+
+def _plot_named_landmarks(ax, landmarks, chain_colors, r_min):
+    """Draw visible markers and one label per chain in a heatmap panel."""
+    visible_by_chain = defaultdict(list)
+    for landmark in landmarks:
+        if landmark.radius >= r_min:
+            visible_by_chain[landmark.chain_id].append((landmark.radius, landmark.theta))
+
+    for chain, positions in visible_by_chain.items():
+        color = chain_colors[chain]
+        plot_landmarks(
+            np.ravel(positions), True, ax, markersize=50, colorlist=[color], r_min=r_min,
+        )
+
+        radii, angles = np.asarray(positions).T
+        theta = np.deg2rad(angles)
+        # Average in Cartesian coordinates so chains can span the 0/360° seam.
+        center_x = np.mean(radii * np.cos(theta))
+        center_y = np.mean(radii * np.sin(theta))
+        ax.text(
+            np.arctan2(center_y, center_x), np.mean(radii), chain,
+            color=color, fontweight="bold", ha="center", va="center", clip_on=True,
+            bbox={"facecolor": "white", "edgecolor": "none", "alpha": 0.8},
+        )
 
 
 def make_colorbar(fig: plt.Figure, heatmap: QuadMesh) -> plt.Figure:
@@ -530,13 +586,9 @@ def plot_landmarks(landmarks, color_by_row, ax, markersize=3, colorlist=None, r_
     # Treat a flat coordinate list as one row; preserve existing rows.
     coordinate_rows = np.atleast_2d(np.asarray(landmarks, dtype=float))
     if colorlist is None:
-        palette = (
-            "tab:blue", "tab:cyan", "tab:green", "tab:purple",
-            "tab:brown", "tab:olive", "tab:orange", "tab:red", "tab:pink", "tab:gray",
-        )
         n_rows, n_coordinates = coordinate_rows.shape
         n_colors = n_rows if color_by_row else n_coordinates // 2
-        colorlist = [palette[i % len(palette)] for i in range(n_colors)]
+        colorlist = [DEFAULT_LANDMARK_COLORS[i % len(DEFAULT_LANDMARK_COLORS)] for i in range(n_colors)]
 
     for row_index, row_coordinates in enumerate(coordinate_rows):
         # Turn [radius, angle, radius, angle, ...] into one pair per landmark.
@@ -582,9 +634,10 @@ def make_heatmap(
     maps : list
         A list of 2d ndarrays containing enrichment values for each bin in the
         lattice. One list item per heatmap.
-    landmarks : list of ndarrays
-        Each ndarray in the list contains landmark coordinates. There should be one
-        ndarray per heatmap.
+    landmarks : list
+        One collection of landmarks per heatmap. Pass ProteinLandmark records
+        from ``load_inclusion_coordinates(..., preserve_identity=True)`` to show
+        chain labels and colors, or pass coordinate rows for unlabeled markers.
     heatmap_settings : HeatmapSettings object
         Contains all of the auxiliary information needed to plot heatmaps.
     quantity : {"enrichment", "density"}, optional

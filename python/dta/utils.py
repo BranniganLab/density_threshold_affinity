@@ -11,6 +11,7 @@ import warnings
 from pathlib import Path
 import numpy as np
 from scipy import constants
+from dta.protein_landmarks import parse_protein_landmarks
 
 
 def calculate_dG(counts_histogram, n_peak, temperature):
@@ -116,43 +117,43 @@ def calculate_hist_mean(counts_data):
     return mean
 
 
-def load_inclusion_coordinates(directory):
-    """
-    Get backbone coordinates from the given directory.
+def load_inclusion_coordinates(directory, *, preserve_identity=False):
+    """Load upper- and lower-leaflet backbone coordinates from a directory.
 
-    Parameters
-    ----------
-    directory  :  str or Path
-        The path to the directory containing the helix coordinate files.
-
-    Returns
-    -------
-    backbone_coms  :  2-list of 1D numpy ndarrays
-        List of outer and inner leaflet backbone coordinates, alternating r and theta.
+    By default each leaflet contains coordinate rows with alternating radius
+    and angle in degrees. With ``preserve_identity=True``, files containing
+    chain/occupancy identifiers return lists of ProteinLandmark records.
+    Coordinate-only files still return coordinate rows. A missing leaflet is
+    represented by an empty list. Raise FileNotFoundError if both are missing.
     """
     path = validate_path(directory)
-    backbone_com_upr = None
-    backbone_com_lwr = None
-    fails = 0
-    for leaflet in ["upr", "lwr"]:
-        fname = path.joinpath(f"Protein_coords_{leaflet}.dat")
+    leaflets = []
+    missing = 0
+    for leaflet in ("upr", "lwr"):
+        filename = path / f"Protein_coords_{leaflet}.dat"
         try:
-            with open(fname, 'r', encoding="utf-8") as file:
-                coords = file.readlines()
-        except FileNotFoundError as err:
-            # Sometimes user will only want coordinates from one leaflet. Only
-            # error if there are no coordinates from both leaflets.
-            coords = None
+            with filename.open(encoding="utf-8") as file:
+                lines = file.readlines()
+        except FileNotFoundError as error:
+            missing += 1
             warnings.warn(f"No coordinates found in {leaflet} leaflet.")
-            fails += 1
-            if fails == 2:
-                raise FileNotFoundError(f"Could not find protein coordinate files in {path}") from err
-        coords_list = remove_vals_that_match_substring(coords, "/")
-        if leaflet == "upr":
-            backbone_com_upr = coords_list
+            if missing == 2:
+                raise FileNotFoundError(f"Could not find protein coordinate files in {path}") from error
+            leaflets.append([])
+            continue
+
+        if preserve_identity and any(
+            "/" in line or ":" in line
+            for line in lines
+            if not line.lstrip().startswith("#")
+        ):
+            try:
+                leaflets.append(parse_protein_landmarks(lines))
+            except ValueError as error:
+                raise ValueError(f"{filename}: {error}") from error
         else:
-            backbone_com_lwr = coords_list
-    return [backbone_com_upr, backbone_com_lwr]
+            leaflets.append(remove_vals_that_match_substring(lines, "/"))
+    return leaflets
 
 
 def remove_vals_that_match_substring(input_text, substring):
