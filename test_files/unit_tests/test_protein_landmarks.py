@@ -2,6 +2,7 @@
 
 import matplotlib.pyplot as plt
 from matplotlib.colors import to_rgba
+from matplotlib.markers import MarkerStyle
 import numpy as np
 import pytest
 
@@ -39,59 +40,63 @@ def test_parse_protein_landmarks_rejects_invalid_records(row, message):
         parse_protein_landmarks(["# header", row])
 
 
-@pytest.mark.parametrize("color_by_chain", [False, True])
-@pytest.mark.parametrize("hide_legend", [False, True])
-def test_make_heatmap_legend_matches_landmark_colors(color_by_chain, hide_legend):
-    """Color by the selected identity and list visible groups once across panels."""
+@pytest.mark.parametrize("color_by", ["occupancy", "chain"])
+@pytest.mark.parametrize("show_legend", ["occupancy", "chain", "both", "none"])
+def test_make_heatmap_landmark_legends_match_marker_encodings(color_by, show_legend):
+    """Match visible groups to their shared color and shape keys."""
     settings = HeatmapSettings(
         ["lipid"], ["upper", "lower"], (4, 8), PolarBinGrid(0, 40, 4, 4),
         first_radial_bin=2, landmark_colors=["purple", "green", "orange", "blue"],
+        color_by=color_by, show_legend=show_legend,
     )
-    if color_by_chain:
-        settings.color_landmarks_by_row = True
-    if hide_legend:
-        settings.show_landmark_legend = False
     upper = parse_protein_landmarks(["B/1: 24 180", "A/1: 25 350 A/2: 26 10 A/10: 27 30 A/3: 5 180"])
     lower = parse_protein_landmarks(["A/1: 20 45", "B/2: 31 180", "C/1: 5 270"])
+    labels = {"occupancy": ["1", "2", "10"], "chain": ["A", "B"]}
+    color_keys = {
+        "occupancy": {"1": "purple", "2": "green", "10": "blue"},
+        "chain": {"A": "purple", "B": "green"},
+    }
+    shape_keys = {"occupancy": {"1": "o", "2": "s", "10": "D"}, "chain": {"A": "o", "B": "s"}}
+    shape_by = "chain" if color_by == "occupancy" else "occupancy"
+    use_shapes = show_legend in (shape_by, "both")
+
     fig, axes = make_heatmap([np.ones((4, 4))] * 2, [upper, lower], settings)
     try:
         fig.canvas.draw()
         assert [text.get_text() for text in axes[0].texts] == ["lipid"]
         assert not axes[1].texts
-        if color_by_chain:
-            legend_title = "Chain"
-            legend_colors = {"A": "purple", "B": "green"}
-            panel_colors = [
-                {24: "green", 25: "purple", 26: "purple", 27: "purple"},
-                {20: "purple", 31: "green"},
-            ]
-        else:
-            legend_title = "Occupancy"
-            legend_colors = {"1": "purple", "2": "green", "10": "blue"}
-            panel_colors = [
-                {24: "purple", 25: "purple", 26: "green", 27: "blue"},
-                {20: "purple", 31: "green"},
-            ]
 
-        for ax, expected in zip(axes, panel_colors, strict=True):
-            colors = {
-                radius: tuple(markers.get_facecolors()[0])
-                for markers in ax.collections[:-1]
-                for radius in markers.get_offsets()[:, 1]
+        for ax, landmarks in zip(axes, [upper, lower], strict=True):
+            artists = {
+                radius: collection
+                for collection in ax.collections[:-1]
+                for radius in collection.get_offsets()[:, 1]
             }
-            assert colors == {radius: to_rgba(color) for radius, color in expected.items()}
+            visible = [landmark for landmark in landmarks if landmark.radius >= 20]
+            assert set(artists) == {landmark.radius for landmark in visible}
+            for landmark in visible:
+                groups = {"chain": landmark.chain_id, "occupancy": landmark.occupancy}
+                artist = artists[landmark.radius]
+                color = color_keys[color_by][groups[color_by]]
+                np.testing.assert_allclose(artist.get_facecolors(), [to_rgba(color)])
+                marker = MarkerStyle(shape_keys[shape_by][groups[shape_by]] if use_shapes else "o")
+                path = marker.get_path().transformed(marker.get_transform())
+                np.testing.assert_allclose(artist.get_paths()[0].vertices, path.vertices)
 
-        if hide_legend:
-            assert not fig.legends
-        else:
-            legend, = fig.legends
-            assert legend.get_title().get_text() == legend_title
-            assert [text.get_text() for text in legend.get_texts()] == list(legend_colors)
-            for handle, color in zip(legend.legend_handles, legend_colors.values(), strict=True):
-                np.testing.assert_allclose(handle.get_facecolors(), [to_rgba(color)])
-            legend_bounds = legend.get_window_extent()
-            assert legend_bounds.x0 > max(ax.bbox.x1 for ax in axes)
-            assert legend_bounds.x1 < fig.bbox.x1
-            assert (legend_bounds.y0 + legend_bounds.y1) / 2 == pytest.approx(fig.bbox.height / 2)
+        modes = [mode for mode in labels if show_legend in (mode, "both")]
+        assert len(fig.legends) == len(modes)
+        last_right = max(ax.bbox.x1 for ax in axes)
+        for legend, mode in zip(fig.legends, modes, strict=True):
+            assert legend.get_title().get_text() == mode.capitalize()
+            assert [text.get_text() for text in legend.get_texts()] == labels[mode]
+            for handle, label in zip(legend.legend_handles, labels[mode], strict=True):
+                color = color_keys[mode][label] if mode == color_by else "0.6"
+                marker = "o" if mode == color_by else shape_keys[mode][label]
+                np.testing.assert_allclose(handle.get_markerfacecolor(), to_rgba(color))
+                assert handle.get_marker() == marker
+            bounds = legend.get_window_extent()
+            assert last_right < bounds.x0 < bounds.x1 < fig.bbox.x1
+            assert (bounds.y0 + bounds.y1) / 2 == pytest.approx(fig.bbox.height / 2)
+            last_right = bounds.x1
     finally:
         plt.close(fig)

@@ -7,7 +7,6 @@ Created on Mon Nov 11 14:41:24 2024.
 """
 from collections import defaultdict
 from dataclasses import dataclass
-from operator import attrgetter
 from typing import Literal
 import numpy as np
 import matplotlib.pyplot as plt
@@ -15,6 +14,7 @@ import matplotlib as mpl
 from matplotlib import gridspec
 from matplotlib.collections import QuadMesh
 from matplotlib.colors import ListedColormap, Normalize, TwoSlopeNorm
+from matplotlib.lines import Line2D
 from scipy import constants
 from dta.utils import calculate_hist_mode
 from dta.Site import Site
@@ -28,6 +28,7 @@ DEFAULT_LANDMARK_COLORS = (
     "tab:blue", "tab:cyan", "tab:green", "tab:purple",
     "tab:brown", "tab:olive", "tab:orange", "tab:red", "tab:pink", "tab:gray",
 )
+DEFAULT_LANDMARK_MARKERS = ("o", "s", "^", "D", "P", "X", "v", "<", ">", "p", "h", "*")
 
 
 @dataclass
@@ -54,19 +55,19 @@ class HeatmapSettings:
     landmark_colors : list of colors or None, optional
         Colors for landmark markers. For named landmarks, one color per chain
         or occupancy in sorted order across the figure. None uses the default palette.
-    color_landmarks_by_row : bool, optional
-        For coordinate-only landmarks, True assigns one color per row and
-        False assigns colors by marker position within each row. Defaults to
-        False. For named landmarks, True colors by chain and False by occupancy.
+    color_by : {"occupancy", "chain"}, optional
+        Color named landmarks by occupancy (default) or chain. For coordinate-only
+        input, these modes color by marker position within rows or by row.
     colormap : matplotlib colormap or None, optional
         Override the default palette for the selected quantity.
     colorbar_max : float or None, optional
         Upper color limit in enrichment units or beads per square angstrom,
         depending on the quantity plotted. None uses 5 for enrichment and
         the largest finite positive visible value across panels for density.
-    show_landmark_legend : bool, optional
-        Show a shared legend to the right of the panels for visible chains
-        or occupancies, according to the landmark coloring mode. Defaults to True.
+    show_legend : {"occupancy", "chain", "both", "none"}, optional
+        Shared landmark legends to show at the right. Defaults to "occupancy".
+        A legend for the identity outside ``color_by`` uses marker shapes.
+        Coordinate-only landmarks have no identities for a legend.
     """
 
     row_names: list
@@ -75,10 +76,10 @@ class HeatmapSettings:
     grid: PolarBinGrid
     first_radial_bin: int = 0
     landmark_colors: list[str] | None = None
-    color_landmarks_by_row: bool = False
+    color_by: Literal["occupancy", "chain"] = "occupancy"
     colormap: mpl.colors.Colormap | None = None
     colorbar_max: float | None = None
-    show_landmark_legend: bool = True
+    show_legend: Literal["occupancy", "chain", "both", "none"] = "occupancy"
 
     def __post_init__(self):
         """Validate the layout."""
@@ -245,48 +246,91 @@ def plot_landmarks_on_panels(
         isinstance(panel, (list, tuple)) and all(isinstance(item, ProteinLandmark) for item in panel)
         for panel in landmarks
     ]
-    color_by_chain = heatmap_settings.color_landmarks_by_row
-    group_for = attrgetter("chain_id" if color_by_chain else "occupancy")
-    # Include hidden groups so changing the radial cutoff cannot shift colors.
-    groups = sorted(
-        {
-            group_for(item)
-            for panel, named in zip(landmarks, named_panels, strict=True) if named
-            for item in panel
-        },
-        key=None if color_by_chain else _occupancy_sort_key,
-    )
+    color_by = heatmap_settings.color_by
+    show_legend = heatmap_settings.show_legend
+    identity_fields = {"occupancy": "occupancy", "chain": "chain_id"}
+    if color_by not in identity_fields:
+        raise ValueError("color_by must be 'occupancy' or 'chain'.")
+    if show_legend not in ("occupancy", "chain", "both", "none"):
+        raise ValueError("show_legend must be 'occupancy', 'chain', 'both', or 'none'.")
+
+    shape_by = "chain" if color_by == "occupancy" else "occupancy"
+    color_field = identity_fields[color_by]
+    shape_field = identity_fields[shape_by]
+    visible_radius = heatmap_settings.r_min
+    named_landmarks = [item for panel, named in zip(landmarks, named_panels, strict=True)
+                       if named for item in panel]
+    # Include hidden identities in the assignments so changing the cutoff keeps colors and shapes.
+    identities = {
+        mode: sorted(
+            {getattr(item, field) for item in named_landmarks},
+            key=_occupancy_sort_key if mode == "occupancy" else None,
+        )
+        for mode, field in identity_fields.items()
+    }
     palette = heatmap_settings.landmark_colors
     if palette is None:
         palette = DEFAULT_LANDMARK_COLORS
-    elif len(palette) < len(groups):
-        raise ValueError("landmark_colors must provide one color per named chain or occupancy.")
-    group_colors = {group: palette[i % len(palette)] for i, group in enumerate(groups)}
+    elif len(palette) < len(identities[color_by]):
+        raise ValueError(f"landmark_colors must provide one color per {color_by}.")
+    colors = {identity: palette[i % len(palette)] for i, identity in enumerate(identities[color_by])}
+    shapes = {}
+    if show_legend in (shape_by, "both"):
+        markers = DEFAULT_LANDMARK_MARKERS
+        shapes = {
+            identity: markers[i] if i < len(markers) else (i - len(markers) + 5, 1, 0)
+            for i, identity in enumerate(identities[shape_by])
+        }
 
-    group_markers = {}
     for ax, panel, named in zip(fig.axes, landmarks, named_panels, strict=True):
         if named:
-            group_markers.update(
-                _plot_named_landmarks(ax, panel, group_for, group_colors, heatmap_settings.r_min)
-            )
+            positions_by_style = defaultdict(list)
+            for item in panel:
+                if item.radius >= visible_radius:
+                    color_id = getattr(item, color_field)
+                    marker = shapes.get(getattr(item, shape_field), "o")
+                    positions_by_style[color_id, marker].append((item.radius, item.theta))
+            for (color_id, marker), positions in positions_by_style.items():
+                plot_landmarks(
+                    np.ravel(positions), True, ax,
+                    markersize=50, colorlist=[colors[color_id]], marker=marker,
+                )
         else:
             plot_landmarks(
-                landmarks=panel,
-                color_by_row=color_by_chain,
-                ax=ax, markersize=50,
+                landmarks=panel, color_by_row=color_by == "chain", ax=ax, markersize=50,
                 colorlist=heatmap_settings.landmark_colors,
-                r_min=heatmap_settings.r_min,
+                r_min=visible_radius,
             )
-    if heatmap_settings.show_landmark_legend and group_markers:
-        visible_groups = [group for group in groups if group in group_markers]
-        legend = fig.legend(
-            [group_markers[group] for group in visible_groups], visible_groups,
-            title="Chain" if color_by_chain else "Occupancy",
-            loc="center right", bbox_to_anchor=(0.98, 0.5),
-            borderaxespad=0, frameon=False, fontsize="small",
-        )
-        legend_left = legend.get_window_extent().transformed(fig.transFigure.inverted()).x0
-        fig.subplots_adjust(right=min(fig.subplotpars.right, legend_left - 0.02))
+
+    legends = []
+    for mode, field in identity_fields.items():
+        if show_legend not in (mode, "both"):
+            continue
+        visible = {getattr(item, field) for item in named_landmarks if item.radius >= visible_radius}
+        labels = [identity for identity in identities[mode] if identity in visible]
+        if labels:
+            handles = []
+            for label in labels:
+                marker = "o" if mode == color_by else shapes[label]
+                color = colors[label] if mode == color_by else "0.6"
+                red, green, blue, alpha = mpl.colors.to_rgba(color)
+                handles.append(Line2D(
+                    [], [], linestyle="none", marker=marker, markersize=np.sqrt(50),
+                    markerfacecolor=(red, green, blue, alpha),
+                    markeredgecolor=(red * 0.5, green * 0.5, blue * 0.5, alpha),
+                ))
+            legends.append(fig.legend(
+                handles, labels, title=mode.capitalize(), loc="center right",
+                bbox_to_anchor=(0.98, 0.5), borderaxespad=0, frameon=False, fontsize="small",
+            ))
+
+    right = 0.98
+    for legend in reversed(legends):
+        legend.set_bbox_to_anchor((right, 0.5), transform=fig.transFigure)
+        bounds = legend.get_window_extent().transformed(fig.transFigure.inverted())
+        right = bounds.x0 - 0.02
+    if legends:
+        fig.subplots_adjust(right=min(fig.subplotpars.right, right))
     return fig
 
 
@@ -297,23 +341,6 @@ def _occupancy_sort_key(label):
     except ValueError:
         return (1, 0, label)
     return (0, value, label) if np.isfinite(value) else (1, 0, label)
-
-
-def _plot_named_landmarks(ax, landmarks, group_for, group_colors, r_min):
-    """Draw visible markers and return one legend handle per color group."""
-    visible_by_group = defaultdict(list)
-    for landmark in landmarks:
-        if landmark.radius >= r_min:
-            visible_by_group[group_for(landmark)].append((landmark.radius, landmark.theta))
-
-    group_markers = {}
-    for group, positions in visible_by_group.items():
-        plot_landmarks(
-            np.ravel(positions), True, ax,
-            markersize=50, colorlist=[group_colors[group]], r_min=r_min,
-        )
-        group_markers[group] = ax.collections[-1]
-    return group_markers
 
 
 def make_colorbar(fig: plt.Figure, heatmap: QuadMesh) -> plt.Figure:
@@ -573,7 +600,7 @@ def calc_x_50(deltaG, error, temperature):
     return x_50, err_on_x_50
 
 
-def plot_landmarks(landmarks, color_by_row, ax, markersize=3, colorlist=None, r_min=0):
+def plot_landmarks(landmarks, color_by_row, ax, markersize=3, colorlist=None, r_min=0, *, marker=None):
     """Draw colored landmark markers on a polar axes, hiding those below r_min.
 
     Parameters
@@ -599,6 +626,8 @@ def plot_landmarks(landmarks, color_by_row, ax, markersize=3, colorlist=None, r_
     r_min : float, optional
         Minimum visible radius. Markers exactly at this radius are included.
         Defaults to 0.
+    marker : matplotlib marker, optional
+        Shape for this group of landmarks. None uses the Matplotlib scatter default.
 
     Returns
     -------
@@ -638,6 +667,7 @@ def plot_landmarks(landmarks, color_by_row, ax, markersize=3, colorlist=None, r_
             x=np.deg2rad(angles_degrees[visible_landmarks]),
             y=radii[visible_landmarks],
             s=markersize,
+            marker=marker,
             color=fill_colors,
             edgecolors=outline_colors,
             linewidths=1.0,
@@ -661,7 +691,7 @@ def make_heatmap(
     landmarks : list
         One collection of landmarks per heatmap. Pass ProteinLandmark records
         from ``load_inclusion_coordinates()`` to color markers by occupancy
-        or chain and show a shared figure legend by default. Coordinate rows also work.
+        or chain. Coordinate rows also work.
     heatmap_settings : HeatmapSettings object
         Contains all of the auxiliary information needed to plot heatmaps.
     quantity : {"enrichment", "density"}, optional
