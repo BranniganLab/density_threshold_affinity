@@ -82,6 +82,7 @@ def test_multi_panel_colorbar_uses_heatmap_scale_with_landmark_overlays():
         mesh = axes[-1].collections[-1]
         colorbar = mesh.colorbar
         assert len(axes) == 2
+        assert not fig.legends
         assert colorbar.mappable is mesh
         assert colorbar.norm is mesh.norm
         assert colorbar.cmap is mesh.cmap

@@ -63,6 +63,8 @@ class HeatmapSettings:
         Upper color limit in enrichment units or beads per square angstrom,
         depending on the quantity plotted. None uses 5 for enrichment and
         the largest finite positive visible value across panels for density.
+    show_chain_legend : bool, optional
+        Show one figure legend entry per visible protein chain. Defaults to True.
     """
 
     row_names: list
@@ -74,6 +76,7 @@ class HeatmapSettings:
     color_landmarks_by_row: bool = False
     colormap: mpl.colors.Colormap | None = None
     colorbar_max: float | None = None
+    show_chain_legend: bool = True
 
     def __post_init__(self):
         """Validate the layout."""
@@ -223,7 +226,7 @@ def plot_landmarks_on_panels(
     landmarks : list
         One collection of ProteinLandmark records or coordinate rows per panel.
     heatmap_settings : HeatmapSettings
-        Supplies landmark colors, row-coloring mode and minimum visible radius.
+        Supplies landmark colors, the chain legend setting, and minimum visible radius.
 
     Returns
     -------
@@ -253,9 +256,10 @@ def plot_landmarks_on_panels(
         raise ValueError("landmark_colors must provide one color per named chain.")
     chain_colors = {chain: palette[i % len(palette)] for i, chain in enumerate(chains)}
 
+    chain_markers = {}
     for ax, panel, named in zip(fig.axes, landmarks, named_panels, strict=True):
         if named:
-            _plot_named_landmarks(ax, panel, chain_colors, heatmap_settings.r_min)
+            chain_markers.update(_plot_named_landmarks(ax, panel, chain_colors, heatmap_settings.r_min))
         else:
             plot_landmarks(
                 landmarks=panel,
@@ -264,32 +268,34 @@ def plot_landmarks_on_panels(
                 colorlist=heatmap_settings.landmark_colors,
                 r_min=heatmap_settings.r_min,
             )
+    if heatmap_settings.show_chain_legend and chain_markers:
+        visible_chains = [chain for chain in chains if chain in chain_markers]
+        legend = fig.legend(
+            [chain_markers[chain] for chain in visible_chains], visible_chains,
+            title="Chain", loc="lower center", frameon=False, fontsize="small",
+            ncols=min(5, max(1, int(fig.get_figwidth() / 0.65))),
+        )
+        legend_top = legend.get_window_extent().transformed(fig.transFigure.inverted()).y1
+        fig.subplots_adjust(bottom=max(fig.subplotpars.bottom, legend_top + 0.02))
     return fig
 
 
 def _plot_named_landmarks(ax, landmarks, chain_colors, r_min):
-    """Draw visible markers and one label per chain in a heatmap panel."""
+    """Draw visible markers and return one legend handle per plotted chain."""
     visible_by_chain = defaultdict(list)
     for landmark in landmarks:
         if landmark.radius >= r_min:
             visible_by_chain[landmark.chain_id].append((landmark.radius, landmark.theta))
 
+    chain_markers = {}
     for chain, positions in visible_by_chain.items():
         color = chain_colors[chain]
         plot_landmarks(
             np.ravel(positions), True, ax, markersize=50, colorlist=[color], r_min=r_min,
         )
 
-        radii, angles = np.asarray(positions).T
-        theta = np.deg2rad(angles)
-        # Average in Cartesian coordinates so chains can span the 0/360° seam.
-        center_x = np.mean(radii * np.cos(theta))
-        center_y = np.mean(radii * np.sin(theta))
-        ax.text(
-            np.arctan2(center_y, center_x), np.mean(radii), chain,
-            color=color, fontweight="bold", ha="center", va="center", clip_on=True,
-            bbox={"facecolor": "white", "edgecolor": "none", "alpha": 0.8},
-        )
+        chain_markers[chain] = ax.collections[-1]
+    return chain_markers
 
 
 def make_colorbar(fig: plt.Figure, heatmap: QuadMesh) -> plt.Figure:
@@ -636,8 +642,8 @@ def make_heatmap(
         lattice. One list item per heatmap.
     landmarks : list
         One collection of landmarks per heatmap. Pass ProteinLandmark records
-        from ``load_inclusion_coordinates()`` to show
-        chain labels and colors, or pass coordinate rows for unlabeled markers.
+        from ``load_inclusion_coordinates()`` to color markers by chain and
+        show a shared figure legend by default. Coordinate rows also work.
     heatmap_settings : HeatmapSettings object
         Contains all of the auxiliary information needed to plot heatmaps.
     quantity : {"enrichment", "density"}, optional

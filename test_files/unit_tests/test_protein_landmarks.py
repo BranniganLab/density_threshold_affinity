@@ -39,31 +39,37 @@ def test_parse_protein_landmarks_rejects_invalid_records(row, message):
         parse_protein_landmarks(["# header", row])
 
 
-def test_make_heatmap_labels_visible_chains_and_keeps_their_colors():
-    """Keep chain colors across panels with different chain order and visibility."""
+@pytest.mark.parametrize("hide_legend", [False, True])
+def test_make_heatmap_uses_one_figure_legend_for_visible_chains(hide_legend):
+    """Show a shared legend by default and keep marker colors without it."""
     settings = HeatmapSettings(
         ["lipid"], ["upper", "lower"], (4, 8), PolarBinGrid(0, 40, 4, 4),
         first_radial_bin=2, landmark_colors=["purple", "green", "orange"],
     )
+    if hide_legend:
+        settings.show_chain_legend = False
     upper = parse_protein_landmarks(["B/1: 24 180", "A/1: 24 350 A/2: 24 10 A/3: 5 180"])
     lower = parse_protein_landmarks(["A/1: 20 45", "B/1: 31 180", "C/1: 5 270"])
     fig, axes = make_heatmap([np.ones((4, 4))] * 2, [upper, lower], settings)
     try:
         fig.canvas.draw()
-        upper_labels = {label.get_text(): label for label in axes[0].texts if label.get_text() != "lipid"}
-        lower_labels = {label.get_text(): label for label in axes[1].texts}
-        assert set(upper_labels) == set(lower_labels) == {"A", "B"}
-
-        # A spans the angular seam in the upper leaflet. Its hidden marker
-        # does not affect the label position or create an extra marker.
-        np.testing.assert_allclose(upper_labels["A"].get_position(), [0, 24], atol=1e-12)
-        np.testing.assert_allclose(lower_labels["A"].get_position(), [np.pi / 4, 20])
+        assert [text.get_text() for text in axes[0].texts] == ["lipid"]
+        assert not axes[1].texts
         np.testing.assert_allclose(axes[0].collections[1].get_offsets()[:, 1], [24, 24])
         np.testing.assert_allclose(axes[1].collections[0].get_offsets()[:, 1], [20])
 
-        for chain, color, upper_index, lower_index in [("A", "purple", 1, 0), ("B", "green", 0, 1)]:
-            assert upper_labels[chain].get_color() == lower_labels[chain].get_color() == color
+        colors = ["purple", "green"]
+        for color, upper_index, lower_index in zip(colors, [1, 0], [0, 1], strict=True):
             np.testing.assert_allclose(axes[0].collections[upper_index].get_facecolors(), [to_rgba(color)])
             np.testing.assert_allclose(axes[1].collections[lower_index].get_facecolors(), [to_rgba(color)])
+
+        if hide_legend:
+            assert not fig.legends
+        else:
+            legend, = fig.legends
+            assert [text.get_text() for text in legend.get_texts()] == ["A", "B"]
+            for handle, color in zip(legend.legend_handles, colors, strict=True):
+                np.testing.assert_allclose(handle.get_facecolors(), [to_rgba(color)])
+            assert legend.get_window_extent().y1 < min(ax.bbox.y0 for ax in axes)
     finally:
         plt.close(fig)
