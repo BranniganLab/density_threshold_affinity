@@ -6,7 +6,7 @@ Created on Mon Jan 27 17:20:36 2025.
 @author: js2746
 """
 import numpy as np
-from dta.Site import CountTraces, Site, SubunitMode
+from dta.Site import Site
 from dta.SymmetricSite import SymmetricSite
 from dta.utils import calculate_hist_mode, calculate_hist_mean, calculate_dG, aggregate_site_counts_histograms, check_bulk_counts_histogram
 
@@ -142,21 +142,6 @@ class SiteAcrossReplicas:
     def site_counts_over_time(self) -> tuple[np.ndarray | tuple[np.ndarray, ...], ...]:
         """Return time-resolved counts for each replica, preserving replica order."""
         return tuple(site.site_counts_over_time for site in self.sites)
-
-    def count_traces(
-        self, *, subunits: SubunitMode = "separate"
-    ) -> CountTraces:
-        """Return traces in replica order, with subunits separate or summed.
-
-        Keys are zero-based `(replica_index, subunit_index)` pairs. The
-        subunit index is `None` for plain sites and summed traces. Each
-        replica keeps its original number of frames.
-        """
-        return {
-            (index, subunit): counts
-            for index, site in enumerate(self.sites)
-            for (_, subunit), counts in site.count_traces(subunits=subunits).items()
-        }
 
     @property
     def n_peak(self) -> int:

@@ -12,10 +12,6 @@ from dta.utils import calculate_hist_mode, calculate_hist_mean, calculate_dG
 from dta.bin_logic import PolarBinGrid, BinAddress
 
 
-SubunitMode = Literal["separate", "sum"]
-CountTraces = dict[tuple[int | None, int | None], np.ndarray]
-
-
 class Site:
     """
     The basic class for a binding site on/in a protein/inclusion. User defines \
@@ -204,17 +200,6 @@ class Site:
     def site_counts_over_time(self) -> np.ndarray:
         """Return the total site count for each trajectory frame."""
         return self._site_counts_over_time
-
-    def count_traces(
-        self, *, subunits: SubunitMode = "separate"
-    ) -> CountTraces:
-        """Return the site's frame counts under `(None, None)` in either mode."""
-        if subunits not in ("separate", "sum"):
-            raise ValueError("subunits must be 'separate' or 'sum'.")
-        counts = self.site_counts_over_time
-        if counts is None:
-            raise RuntimeError("Update site counts before requesting count traces.")
-        return {(None, None): counts}
 
     @property
     def n_peak(self) -> float:
