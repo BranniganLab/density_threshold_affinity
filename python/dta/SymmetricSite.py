@@ -180,11 +180,6 @@ class SymmetricSite:
         """Return per-frame counts for each symmetry-related site, in symmetry order."""
         return tuple(site.site_counts_over_time for site in self.sites)
 
-    @property
-    def bulk_counts_over_time(self) -> tuple[np.ndarray, ...]:
-        """Return per-frame bulk counts for each symmetry-related site."""
-        return tuple(site.bulk_counts_over_time for site in self.sites)
-
     def count_traces(
         self, *, subunits: SubunitMode = "separate"
     ) -> tuple[CountTrace, ...]:

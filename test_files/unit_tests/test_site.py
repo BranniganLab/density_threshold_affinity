@@ -36,7 +36,6 @@ def test_init_sets_attributes_and_empty_analysis_state(grid):
     assert site.site_counts_histogram is None
     assert site.bulk_counts_histogram is None
     assert site.site_counts_over_time is None
-    assert site.bulk_counts_over_time is None
 
 
 def test_init_rejects_non_grid():
@@ -195,13 +194,12 @@ def test_update_site_counts_histogram_sums_selected_bins_over_time(site):
     np.testing.assert_array_equal(site.site_counts_over_time, np.array([1, 1, 3, 3]))
 
 
-def test_bulk_counts_over_time_is_retained(site):
-    """Bulk histograms remain derived from the retained frame-resolved counts."""
+def test_bulk_histogram_from_frame_counts(site):
+    """Build the bulk histogram from the input counts per frame."""
     counts = np.array([0, 1, 1, 3])
 
     site.update_bulk_counts_histogram(counts)
 
-    np.testing.assert_array_equal(site.bulk_counts_over_time, counts)
     np.testing.assert_array_equal(site.bulk_counts_histogram, np.bincount(counts))
 
 
@@ -265,7 +263,6 @@ def test_replacing_bin_coords_invalidates_histograms(site):
     assert site.site_counts_histogram is None
     assert site.bulk_counts_histogram is None
     assert site.site_counts_over_time is None
-    assert site.bulk_counts_over_time is None
 
 
 def test_equivalent_bin_assignment_preserves_histograms(site):

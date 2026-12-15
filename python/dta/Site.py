@@ -92,7 +92,6 @@ class Site:
         self._site_counts_histogram = None
         self._bulk_counts_histogram = None
         self._site_counts_over_time = None
-        self._bulk_counts_over_time = None
 
     @property
     def bin_coords(self) -> frozenset[BinAddress] | None:
@@ -163,7 +162,6 @@ class Site:
             self._site_counts_histogram = None
             self._bulk_counts_histogram = None
             self._site_counts_over_time = None
-            self._bulk_counts_over_time = None
 
     @property
     def site_counts_histogram(self) -> np.ndarray:
@@ -203,11 +201,6 @@ class Site:
     def site_counts_over_time(self) -> np.ndarray:
         """Return the total site count for each trajectory frame."""
         return self._site_counts_over_time
-
-    @property
-    def bulk_counts_over_time(self) -> np.ndarray:
-        """Return the bulk count for each trajectory frame."""
-        return self._bulk_counts_over_time
 
     def count_traces(
         self, *, subunits: SubunitMode = "separate"
@@ -315,7 +308,6 @@ class Site:
                 "have been defined."
             )
         counts_data = self._validate_counts_data(counts_data=counts_data, expected_ndim=1)
-        self._bulk_counts_over_time = counts_data
         self._bulk_counts_histogram = np.bincount(counts_data)
 
     @staticmethod
