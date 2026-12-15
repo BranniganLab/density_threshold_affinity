@@ -7,7 +7,7 @@ import numpy as np
 import pytest
 
 from dta.bin_logic import PolarBinGrid
-from dta.plotting import HeatmapSettings, make_heatmap, plot_landmarks_on_panels
+from dta.plotting import HeatmapSettings, LandmarkSettings, make_heatmap, plot_landmarks_on_panels
 from dta.protein_landmarks import ProteinLandmark, parse_protein_landmarks
 from dta.utils import load_inclusion_coordinates
 
@@ -48,8 +48,11 @@ def test_make_heatmap_landmark_legends_match_marker_encodings(color_by, show_leg
     """Match visible groups to their shared color and shape keys."""
     settings = HeatmapSettings(
         ["lipid"], ["upper", "lower"], (4, 8), PolarBinGrid(0, 40, 4, 4),
-        first_radial_bin=2, landmark_colors=["purple", "green", "orange", "blue"],
-        color_by=color_by, show_legend=show_legend,
+        first_radial_bin=2,
+        landmark_settings=LandmarkSettings(
+            color_by=color_by, show_legend=show_legend,
+            landmark_colors=["purple", "green", "orange", "blue"],
+        ),
     )
     upper = parse_protein_landmarks(["B/1: 24 180", "A/1: 25 350 A/2: 26 10 A/10: 27 30 A/3: 5 180"])
     lower = parse_protein_landmarks(["A/1: 20 45", "B/2: 31 180", "C/1: 5 270"])
@@ -108,7 +111,9 @@ def test_make_heatmap_uses_custom_titles_for_both_landmark_legends():
     """Customize legend titles while retaining chain and occupancy labels."""
     settings = HeatmapSettings(
         ["lipid"], ["outer"], (3, 5), PolarBinGrid(0, 40, 4, 4),
-        show_legend="both", occupancy_legend_title="Helix", chain_legend_title="Subunit",
+        landmark_settings=LandmarkSettings(
+            show_legend="both", occupancy_legend_title="Helix", chain_legend_title="Subunit",
+        ),
     )
     landmarks = parse_protein_landmarks(["A/1: 20 90", "B/2: 25 180"])
     fig, _ = make_heatmap([np.ones((4, 4))], [landmarks], settings)
@@ -126,7 +131,7 @@ def test_single_landmark_legend_must_match_coloring_mode(color_by, show_legend):
     """Report the mismatch and the valid replacements before drawing markers."""
     settings = HeatmapSettings(
         ["lipid"], ["outer"], (3, 5), PolarBinGrid(0, 40, 4, 4),
-        color_by=color_by, show_legend=show_legend,
+        landmark_settings=LandmarkSettings(color_by=color_by, show_legend=show_legend),
     )
     fig, ax = plt.subplots(subplot_kw={"projection": "polar"})
     try:
@@ -136,3 +141,14 @@ def test_single_landmark_legend_must_match_coloring_mode(color_by, show_legend):
         assert not ax.collections
     finally:
         plt.close(fig)
+
+
+def test_heatmap_settings_have_independent_landmark_defaults():
+    """Editing the nested settings for one heatmap preserves the next heatmap's defaults."""
+    grid = PolarBinGrid(0, 40, 4, 4)
+    first = HeatmapSettings(["lipid"], ["outer"], (3, 5), grid)
+    second = HeatmapSettings(["lipid"], ["outer"], (3, 5), grid)
+
+    first.landmark_settings.show_legend = "none"
+
+    assert second.landmark_settings == LandmarkSettings()

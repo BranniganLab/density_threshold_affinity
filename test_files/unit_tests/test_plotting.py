@@ -8,6 +8,7 @@ from matplotlib.colors import ListedColormap
 from dta.bin_logic import PolarBinGrid
 from dta.plotting import (
     HeatmapSettings,
+    LandmarkSettings,
     make_custom_colormap,
     make_heatmap,
     plot_heatmap,
@@ -245,10 +246,13 @@ def test_heatmap_landmark_color_settings(color_by_row):
     palette = ["gold", "navy", "teal"]
     settings = HeatmapSettings(
         ["lipid"], ["leaflet"], (4, 4), PolarBinGrid(0, 40, 4, 4),
-        first_radial_bin=2, landmark_colors=palette, show_legend="none",
+        first_radial_bin=2,
+        landmark_settings=LandmarkSettings(
+            color_by="chain" if color_by_row else "occupancy",
+            show_legend="none", landmark_colors=palette,
+        ),
     )
     settings.colormap = make_custom_colormap()
-    settings.color_by = "chain" if color_by_row else "occupancy"
     landmarks = np.array([[5., 0., 20., 90., 30., 180.],
                           [30., 45., 5., 135., 20., 225.]])
     original = landmarks.copy()
@@ -262,7 +266,7 @@ def test_heatmap_landmark_color_settings(color_by_row):
                                [to_rgba(color) for color, keep in zip(palette, visible) if keep])
             np.testing.assert_array_equal(markers.get_facecolors(), expected_colors)
         np.testing.assert_array_equal(landmarks, original)
-        assert settings.landmark_colors == palette
+        assert settings.landmark_settings.landmark_colors == palette
     finally:
         plt.close(fig)
 
@@ -305,7 +309,9 @@ def test_heatmap_default_landmark_colors_extend_past_seven(color_by_row):
     landmarks = coordinates if color_by_row else coordinates.ravel()
     settings = HeatmapSettings(
         ["lipid"], ["leaflet"], (4, 4), PolarBinGrid(0, 12, 12, 4),
-        color_by="chain" if color_by_row else "occupancy", show_legend="none",
+        landmark_settings=LandmarkSettings(
+            color_by="chain" if color_by_row else "occupancy", show_legend="none",
+        ),
     )
     data = np.ones((12, 4))
     fig, axes = make_heatmap([data], [landmarks], settings)

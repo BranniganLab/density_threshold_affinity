@@ -6,7 +6,7 @@ Created on Mon Nov 11 14:41:24 2024.
 @author: js2746
 """
 from collections import defaultdict
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from typing import Literal
 import numpy as np
 import matplotlib.pyplot as plt
@@ -32,6 +32,48 @@ DEFAULT_LANDMARK_MARKERS = ("o", "s", "^", "D", "P", "X", "v", "<", ">", "p", "h
 
 
 @dataclass
+class LandmarkSettings:
+    """Configure heatmap landmark styling and shared figure legends.
+
+    Attributes
+    ----------
+    landmark_colors : list of colors or None, optional
+        Colors for landmark markers. For named landmarks, one color per chain
+        or occupancy in sorted order across the figure. None uses the default palette.
+    color_by : {"occupancy", "chain"}, optional
+        Color named landmarks by occupancy (default) or chain. For coordinate-only
+        input, these modes color by marker position within rows or by row.
+    show_legend : {"occupancy", "chain", "both", "none"}, optional
+        Shared landmark legends to show at the right. Defaults to "occupancy".
+        A single legend must match ``color_by``. With "both", the other
+        identity uses marker shapes. Coordinate-only landmarks have no
+        identities for a legend.
+    occupancy_legend_title : str, optional
+        Title for the occupancy legend. Defaults to "Occupancy".
+    chain_legend_title : str, optional
+        Title for the chain legend. Defaults to "Chain".
+    """
+
+    color_by: Literal["occupancy", "chain"] = "occupancy"
+    show_legend: Literal["occupancy", "chain", "both", "none"] = "occupancy"
+    landmark_colors: list[str] | None = None
+    occupancy_legend_title: str = "Occupancy"
+    chain_legend_title: str = "Chain"
+
+    def validate(self) -> None:
+        """Check that the coloring mode and requested legends agree."""
+        if self.color_by not in ("occupancy", "chain"):
+            raise ValueError("color_by must be 'occupancy' or 'chain'.")
+        if self.show_legend not in ("occupancy", "chain", "both", "none"):
+            raise ValueError("show_legend must be 'occupancy', 'chain', 'both', or 'none'.")
+        if self.show_legend not in (self.color_by, "both", "none"):
+            raise ValueError(
+                f"show_legend={self.show_legend!r} does not match color_by={self.color_by!r}. "
+                f"Use show_legend={self.color_by!r}, 'both', or 'none'."
+            )
+
+
+@dataclass
 class HeatmapSettings:
     """
     Class for heatmap Figure settings in DTA.
@@ -52,27 +94,14 @@ class HeatmapSettings:
         First radial bin to display, using zero-based indices in the original
         grid. Lower bins appear as a white N/A disk with a black boundary. Defaults to 0. This affects
         plotting only; input arrays, grid geometry and site indices are preserved.
-    landmark_colors : list of colors or None, optional
-        Colors for landmark markers. For named landmarks, one color per chain
-        or occupancy in sorted order across the figure. None uses the default palette.
-    color_by : {"occupancy", "chain"}, optional
-        Color named landmarks by occupancy (default) or chain. For coordinate-only
-        input, these modes color by marker position within rows or by row.
     colormap : matplotlib colormap or None, optional
         Override the default palette for the selected quantity.
     colorbar_max : float or None, optional
         Upper color limit in enrichment units or beads per square angstrom,
         depending on the quantity plotted. None uses 5 for enrichment and
         the largest finite positive visible value across panels for density.
-    show_legend : {"occupancy", "chain", "both", "none"}, optional
-        Shared landmark legends to show at the right. Defaults to "occupancy".
-        A single legend must match ``color_by``. With "both", the other
-        identity uses marker shapes. Coordinate-only landmarks have no
-        identities for a legend.
-    occupancy_legend_title : str, optional
-        Title for the occupancy legend. Defaults to "Occupancy".
-    chain_legend_title : str, optional
-        Title for the chain legend. Defaults to "Chain".
+    landmark_settings : LandmarkSettings, optional
+        Landmark colors and legends. Each heatmap uses its own defaults when omitted.
     """
 
     row_names: list
@@ -80,13 +109,9 @@ class HeatmapSettings:
     fig_dims: tuple
     grid: PolarBinGrid
     first_radial_bin: int = 0
-    landmark_colors: list[str] | None = None
-    color_by: Literal["occupancy", "chain"] = "occupancy"
     colormap: mpl.colors.Colormap | None = None
     colorbar_max: float | None = None
-    show_legend: Literal["occupancy", "chain", "both", "none"] = "occupancy"
-    occupancy_legend_title: str = "Occupancy"
-    chain_legend_title: str = "Chain"
+    landmark_settings: LandmarkSettings = field(default_factory=LandmarkSettings)
 
     def __post_init__(self):
         """Validate the layout."""
@@ -236,7 +261,7 @@ def plot_landmarks_on_panels(
     landmarks : list
         One collection of ProteinLandmark records or coordinate rows per panel.
     heatmap_settings : HeatmapSettings
-        Supplies landmark colors, the chain legend setting, and minimum visible radius.
+        Supplies landmark settings and the minimum visible radius.
 
     Returns
     -------
@@ -253,18 +278,11 @@ def plot_landmarks_on_panels(
         isinstance(panel, (list, tuple)) and all(isinstance(item, ProteinLandmark) for item in panel)
         for panel in landmarks
     ]
-    color_by = heatmap_settings.color_by
-    show_legend = heatmap_settings.show_legend
+    landmark_settings = heatmap_settings.landmark_settings
+    landmark_settings.validate()
+    color_by = landmark_settings.color_by
+    show_legend = landmark_settings.show_legend
     identity_fields = {"occupancy": "occupancy", "chain": "chain_id"}
-    if color_by not in identity_fields:
-        raise ValueError("color_by must be 'occupancy' or 'chain'.")
-    if show_legend not in ("occupancy", "chain", "both", "none"):
-        raise ValueError("show_legend must be 'occupancy', 'chain', 'both', or 'none'.")
-    if show_legend in identity_fields and show_legend != color_by:
-        raise ValueError(
-            f"show_legend={show_legend!r} does not match color_by={color_by!r}. "
-            f"Use show_legend={color_by!r}, 'both', or 'none'."
-        )
 
     shape_by = "chain" if color_by == "occupancy" else "occupancy"
     color_field = identity_fields[color_by]
@@ -275,12 +293,12 @@ def plot_landmarks_on_panels(
     # Include hidden identities in the assignments so changing the cutoff keeps colors and shapes.
     identities = {
         mode: sorted(
-            {getattr(item, field) for item in named_landmarks},
+            {getattr(item, attribute) for item in named_landmarks},
             key=_occupancy_sort_key if mode == "occupancy" else None,
         )
-        for mode, field in identity_fields.items()
+        for mode, attribute in identity_fields.items()
     }
-    palette = heatmap_settings.landmark_colors
+    palette = landmark_settings.landmark_colors
     if palette is None:
         palette = DEFAULT_LANDMARK_COLORS
     elif len(palette) < len(identities[color_by]):
@@ -310,19 +328,19 @@ def plot_landmarks_on_panels(
         else:
             plot_landmarks(
                 landmarks=panel, color_by_row=color_by == "chain", ax=ax, markersize=50,
-                colorlist=heatmap_settings.landmark_colors,
+                colorlist=landmark_settings.landmark_colors,
                 r_min=visible_radius,
             )
 
     titles = {
-        "occupancy": heatmap_settings.occupancy_legend_title,
-        "chain": heatmap_settings.chain_legend_title,
+        "occupancy": landmark_settings.occupancy_legend_title,
+        "chain": landmark_settings.chain_legend_title,
     }
     legends = []
-    for mode, field in identity_fields.items():
+    for mode, attribute in identity_fields.items():
         if show_legend not in (mode, "both"):
             continue
-        visible = {getattr(item, field) for item in named_landmarks if item.radius >= visible_radius}
+        visible = {getattr(item, attribute) for item in named_landmarks if item.radius >= visible_radius}
         labels = [identity for identity in identities[mode] if identity in visible]
         if labels:
             handles = []
