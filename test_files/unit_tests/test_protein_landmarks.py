@@ -70,6 +70,9 @@ def test_make_heatmap_uses_one_figure_legend_for_visible_chains(hide_legend):
             assert [text.get_text() for text in legend.get_texts()] == ["A", "B"]
             for handle, color in zip(legend.legend_handles, colors, strict=True):
                 np.testing.assert_allclose(handle.get_facecolors(), [to_rgba(color)])
-            assert legend.get_window_extent().y1 < min(ax.bbox.y0 for ax in axes)
+            legend_bounds = legend.get_window_extent()
+            assert legend_bounds.x0 > max(ax.bbox.x1 for ax in axes)
+            assert legend_bounds.x1 < fig.bbox.x1
+            assert (legend_bounds.y0 + legend_bounds.y1) / 2 == pytest.approx(fig.bbox.height / 2)
     finally:
         plt.close(fig)

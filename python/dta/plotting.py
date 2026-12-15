@@ -64,7 +64,8 @@ class HeatmapSettings:
         depending on the quantity plotted. None uses 5 for enrichment and
         the largest finite positive visible value across panels for density.
     show_chain_legend : bool, optional
-        Show one figure legend entry per visible protein chain. Defaults to True.
+        Show a shared legend to the right of the panels, with one entry per
+        visible protein chain. Defaults to True.
     """
 
     row_names: list
@@ -272,11 +273,11 @@ def plot_landmarks_on_panels(
         visible_chains = [chain for chain in chains if chain in chain_markers]
         legend = fig.legend(
             [chain_markers[chain] for chain in visible_chains], visible_chains,
-            title="Chain", loc="lower center", frameon=False, fontsize="small",
-            ncols=min(5, max(1, int(fig.get_figwidth() / 0.65))),
+            title="Chain", loc="center right", bbox_to_anchor=(0.98, 0.5),
+            borderaxespad=0, frameon=False, fontsize="small",
         )
-        legend_top = legend.get_window_extent().transformed(fig.transFigure.inverted()).y1
-        fig.subplots_adjust(bottom=max(fig.subplotpars.bottom, legend_top + 0.02))
+        legend_left = legend.get_window_extent().transformed(fig.transFigure.inverted()).x0
+        fig.subplots_adjust(right=min(fig.subplotpars.right, legend_left - 0.02))
     return fig
 
 
@@ -318,7 +319,7 @@ def make_colorbar(fig: plt.Figure, heatmap: QuadMesh) -> plt.Figure:
     fig
 
     """
-    fig.subplots_adjust(right=0.8)
+    fig.subplots_adjust(right=min(0.8, fig.subplotpars.right))
     colorbar_width = 0.5
     colorbar_height = 0.02
     gap = 0.045
