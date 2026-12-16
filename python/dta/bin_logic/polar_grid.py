@@ -104,6 +104,7 @@ class GridDim:
         bin_width = (self.upper_bound - self.lower_bound) / self.n_bins
         object.__setattr__(self, 'bin_width', bin_width)
         edges = np.linspace(self.lower_bound, self.upper_bound, self.n_bins + 1)
+        edges.setflags(write=False)
         object.__setattr__(self, 'bin_edges', edges)
 
     def __eq__(self, other: GridDim) -> bool | NotImplemented:
@@ -113,9 +114,13 @@ class GridDim:
         return np.array_equal(self.bin_edges, other.bin_edges)
 
 
+@dataclass(frozen=True, init=False, eq=False)
 class PolarBinGrid:
     """
     Regular polar grid with radial and angular bin indexing.
+
+    Sites and selectors can share the same grid. Its dimensions are frozen
+    and its bin edges and plotting meshes are read-only.
 
     A ``PolarBinGrid`` divides a polar coordinate domain into ``n_r`` radial
     bins and ``n_theta`` angular bins. Radial bins span the interval from
@@ -141,6 +146,11 @@ class PolarBinGrid:
         Meshgrid array of angular edge coordinates suitable for plotting with
         polar grid data.
     """
+
+    r: GridDim
+    theta: GridDim
+    r_grid: np.ndarray = field(repr=False)
+    theta_grid: np.ndarray = field(repr=False)
 
     def __init__(self,
                  r_min: float,
@@ -168,9 +178,16 @@ class PolarBinGrid:
             raise ValueError("n_r must be positive.")
         if n_theta <= 0:
             raise ValueError("n_theta must be positive.")
-        self.r = GridDim(r_min, r_max, n_r)
-        self.theta = GridDim(0, 2 * np.pi, n_theta)
-        self.theta_grid, self.r_grid = np.meshgrid(self.theta.bin_edges, self.r.bin_edges)
+        r = GridDim(r_min, r_max, n_r)
+        theta = GridDim(0, 2 * np.pi, n_theta)
+        theta_grid, r_grid = np.meshgrid(theta.bin_edges, r.bin_edges)
+        theta_grid.setflags(write=False)
+        r_grid.setflags(write=False)
+
+        object.__setattr__(self, 'r', r)
+        object.__setattr__(self, 'theta', theta)
+        object.__setattr__(self, 'theta_grid', theta_grid)
+        object.__setattr__(self, 'r_grid', r_grid)
 
     def __eq__(self, other: PolarBinGrid) -> bool | NotImplemented:
         """Compare PolarBinGrid objects for equality."""
