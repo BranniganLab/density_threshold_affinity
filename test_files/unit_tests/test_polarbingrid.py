@@ -59,6 +59,7 @@ def test_griddim_is_frozen():
     Test that it:
         1) prevents reassignment of input attributes
         2) prevents reassignment of calculated attributes
+        3) prevents in-place changes to bin edges
     """
     dim = GridDim(1.0, 3.0, 2)
 
@@ -67,6 +68,27 @@ def test_griddim_is_frozen():
 
     with pytest.raises(FrozenInstanceError):
         dim.bin_width = 10.0
+
+    with pytest.raises(ValueError, match="read-only"):
+        dim.bin_edges[1] = 0.0
+
+
+@pytest.mark.parametrize("attribute", ["r", "theta", "r_grid", "theta_grid"])
+def test_grid_is_frozen(attribute):
+    """Prevent replacement of dimensions or meshes on a shared grid."""
+    grid = PolarBinGrid(1.0, 3.0, 2, 4)
+
+    with pytest.raises(FrozenInstanceError):
+        setattr(grid, attribute, None)
+
+
+def test_grid_meshes_are_read_only():
+    """Prevent in-place edits that would make plotted edges disagree with bin geometry."""
+    grid = PolarBinGrid(1.0, 3.0, 2, 4)
+
+    for mesh in (grid.r_grid, grid.theta_grid):
+        with pytest.raises(ValueError, match="read-only"):
+            mesh[0, 0] = 42.0
 
 
 def test_init_sets_expected_grid_attributes():
