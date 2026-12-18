@@ -37,6 +37,12 @@ def test_selector_drag_state_defaults_are_empty():
     assert s.operation is SelectionOperation.REPLACE
 
 
+def test_selector_drag_state_constructor_rejects_operation():
+    """Verify that callers cannot set the latched operation at construction."""
+    with pytest.raises(TypeError, match="_operation"):
+        SelectorDragState(_operation=SelectionOperation.ADD)
+
+
 def test_selector_drag_state_start_drag_latches_operation_and_initializes_position():
     """Verify that start_drag stores the drag origin, seeds theta tracking, and latches the resolved operation."""
     s = SelectorDragState()
