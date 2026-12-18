@@ -93,7 +93,7 @@ proc output_inclusion_centers {{a ""} } {
     ;# calculates the center of mass for subunit alpha helices in both leaflets
     puts "Writing coordinates for [llength $params(chainlist)] chains and [llength $params(helixlist)] helices per chain"
     foreach eq {"<" ">"} eqtxt {"lwr" "upr"} {
-        set fout [open "./Protein${a}_coords_${eqtxt}.dat" w]
+        set fout [open [file join $params(output_dir) "Protein${a}_coords_${eqtxt}.dat"] w]
         puts $fout  "# chain/occupancy: r_val theta_val ... "
         set warning_text ""
         foreach chnm $params(chainlist) {
@@ -611,11 +611,13 @@ proc set_parameters { config_file_script } {
         Ntheta 50
         restrict_leaflet_sorter_to_Rmax 0
         filename_stems {"POPG"}
+        output_dir .
     }
     set nframes [molinfo top get numframes] 
     array set params [list end_frame [expr $nframes - 1]]
 
     set param_name_list [lsort -dictionary [array names params]]
+    set output_dir $params(output_dir)
     source $config_file_script
     set unread_params {}
     puts "------------Configuration Parameters------------"
@@ -650,6 +652,12 @@ proc polarDensityBin { config_file_script } {
     global params
     global utils
     set_parameters $config_file_script
+    set output_dir $params(output_dir)
+    if {![file isdirectory $output_dir] || ![file writable $output_dir]
+        || ($::tcl_platform(platform) eq "unix" && ![file executable $output_dir])} {
+        error "output_dir must be an existing, writable directory: '$output_dir'"
+    }
+    set params(output_dir) [file normalize $output_dir]
     source $utils/BinTools.tcl
 
     ;# check to make sure Rmax is evenly divisible by dr.
@@ -662,6 +670,12 @@ proc polarDensityBin { config_file_script } {
         validate_equal_length_lists [list $params(atomsels) $params(filename_stems) $params(headnames) $params(tailnames)]
     } else {
         validate_equal_length_lists [list $params(atomsels) $params(filename_stems)]
+    }
+
+    foreach stem $params(filename_stems) {
+        if {[file pathtype $stem] ne "relative" || [file tail $stem] ne $stem} {
+            error "filename_stems entries must be plain filename stems without directory components: '$stem'"
+        }
     }
 
     source $params(helix_assignment_script)
@@ -695,10 +709,10 @@ proc polarDensityBin { config_file_script } {
         set area [get_avg_area]
 
         puts "Atomselection:\t$atseltext"
-        set low_f [open "${stem}.low.dat" w]
-        set upp_f [open "${stem}.upp.dat" w]
-        set low_f_avg [open "${stem}.low.avg.dat" w]
-        set upp_f_avg [open "${stem}.upp.avg.dat" w]
+        set low_f [open [file join $params(output_dir) "${stem}.low.dat"] w]
+        set upp_f [open [file join $params(output_dir) "${stem}.upp.dat"] w]
+        set low_f_avg [open [file join $params(output_dir) "${stem}.low.avg.dat"] w]
+        set upp_f_avg [open [file join $params(output_dir) "${stem}.upp.avg.dat"] w]
         set totals [frame_leaflet_assignment $atseltext $headname $tailname $params(end_frame) $params(end_frame)]   
         
         foreach lu [list $low_f $upp_f] avgfile [list $low_f_avg $upp_f_avg] leaf_total $totals {
