@@ -58,7 +58,7 @@ remain cleanly separated.
 from __future__ import annotations
 
 from enum import Enum
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from dta.bin_logic.utils import Coordinate
 
 
@@ -98,7 +98,10 @@ class SelectorDragState:
 
     drag_start: Coordinate | None = None
     last_theta: float | None = None
-    _operation: SelectionOperation = SelectionOperation.REPLACE
+    _operation: SelectionOperation = field(
+        default=SelectionOperation.REPLACE,
+        init=False,
+    )
 
     @property
     def operation(self) -> SelectionOperation:
