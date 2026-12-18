@@ -672,6 +672,12 @@ proc polarDensityBin { config_file_script } {
         validate_equal_length_lists [list $params(atomsels) $params(filename_stems)]
     }
 
+    foreach stem $params(filename_stems) {
+        if {[file pathtype $stem] ne "relative" || [file tail $stem] ne $stem} {
+            error "filename_stems entries must be plain filename stems without directory components: '$stem'"
+        }
+    }
+
     source $params(helix_assignment_script)
     foreach atseltext $params(atomsels) stem $params(filename_stems) headname $params(headnames) tailname $params(tailnames) {
         ;# make sure the atomselection exists
