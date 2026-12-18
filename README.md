@@ -96,6 +96,7 @@ These arguments apply to leaflet sorting independently of the selected algorithm
 
 ### Lipid selections and output
 
+- `output_dir`: Existing writable directory for lipid counts and protein coordinates. Defaults to the current working directory. Relative paths are resolved from that directory. For example, `set output_dir {/path/to/results}`.
 - `atomsels`: List of VMD atom-selection strings defining the lipid species or other membrane components for which densities should be calculated.
 - `filename_stems`: List of filename stems used for outputs corresponding to `atomsels`. There must be one filename stem for each entry in `atomsels`.
 
