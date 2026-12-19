@@ -198,6 +198,17 @@ def test_bulk_counts_histogram_and_n_peak_use_shared_bulk_distribution(
     assert populated_site_across_replicas.n_peak == 1
 
 
+def test_time_resolved_counts_preserve_replica_boundaries(
+    populated_site_across_replicas,
+):
+    """Replica aggregation must retain each replica's time ordering separately."""
+    time_series = populated_site_across_replicas.site_counts_over_time
+
+    assert len(time_series) == len(populated_site_across_replicas.sites)
+    for replica, counts in zip(populated_site_across_replicas, time_series, strict=True):
+        np.testing.assert_array_equal(counts, replica.site_counts_over_time)
+
+
 def test_dg_uses_aggregated_replica_and_bulk_histograms(
     populated_site_across_replicas,
 ):
@@ -245,3 +256,23 @@ def test_predict_accessible_area_can_use_histogram_means(
         100.0,
         mode=False,
     ) == pytest.approx(expected)
+
+
+def test_site_counts_over_time_preserves_replica_and_subunit_traces(base_site):
+    """Keep the original frame count and symmetry order for each replica."""
+    symmetric_site = SymmetricSite(symmetry=4, base_site=base_site)
+    short = np.zeros((2, 2, 8), dtype=int)
+    short[:, 0, 0] = [1, 2]
+    short[:, 0, 2] = [3, 5]
+    long = np.zeros((3, 2, 8), dtype=int)
+    long[:, 0, 0] = [7, 11, 13]
+    long[:, 0, 2] = [17, 19, 23]
+    replicas = SiteAcrossReplicas([short, long], symmetric_site)
+
+    short_traces, long_traces = replicas.site_counts_over_time
+    assert [len(counts) for counts in short_traces] == [2] * 4
+    assert [len(counts) for counts in long_traces] == [3] * 4
+    np.testing.assert_array_equal(short_traces[0], [1, 2])
+    np.testing.assert_array_equal(short_traces[1], [3, 5])
+    np.testing.assert_array_equal(long_traces[0], [7, 11, 13])
+    np.testing.assert_array_equal(long_traces[1], [17, 19, 23])
