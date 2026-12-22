@@ -173,18 +173,24 @@ class SiteAcrossReplicas:
     def dG_std(self) -> float:
         """
         Calculate the standard deviation of the delta G values across the \
-        constituent Sites that comprise this SiteAcrossReplicas.
+        constituent SymmetricSites or Sites that comprise this SiteAcrossReplicas.
+
+        Notes
+        -----
+        If SymmetricSites are present, standard deviation will be computed
+        across SymmetricSite delta Gs. It will not be computed across all
+        constituent Site delta Gs.
 
         Returns
         -------
         float
-            The standard deviation
+            The standard deviation, in kcal/mol.
 
         """
         dGs = []
         for site in self.sites:
             dGs.append(site.dG)
-        return np.std(np.array(dGs))
+        return np.std(np.array(dGs), ddof=1)
 
     def update_bulk_counts_histogram(self, counts_data: np.ndarray) -> None:
         """
