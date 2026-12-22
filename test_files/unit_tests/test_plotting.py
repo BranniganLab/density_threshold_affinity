@@ -8,10 +8,12 @@ from matplotlib.colors import ListedColormap
 from dta.bin_logic import PolarBinGrid
 from dta.plotting import (
     HeatmapSettings,
+    LandmarkSettings,
     make_custom_colormap,
     make_heatmap,
     plot_heatmap,
 )
+from dta.protein_landmarks import ProteinLandmark
 
 
 @pytest.mark.parametrize("maximum", [2, 5, 10])
@@ -75,13 +77,14 @@ def test_multi_panel_colorbar_uses_heatmap_scale_with_landmark_overlays():
                                PolarBinGrid(0, 1, 1, 4), colorbar_max=maximum)
     settings.colormap = make_custom_colormap()
     data = np.array([[0, 0.1, 1, maximum]])
-    landmarks = [np.array([0.5, 30]), np.array([0.5, 30])]
+    landmarks = [[ProteinLandmark("A", "1", 0.5, 30)]] * 2
     fig, axes = make_heatmap([data, data], landmarks, settings)
     try:
         fig.canvas.draw()
         mesh = axes[-1].collections[-1]
         colorbar = mesh.colorbar
         assert len(axes) == 2
+        assert len(fig.legends) == 1
         assert colorbar.mappable is mesh
         assert colorbar.norm is mesh.norm
         assert colorbar.cmap is mesh.cmap
@@ -109,7 +112,7 @@ def test_first_radial_bin_preserves_grid_data_and_retained_colors(first_bin, ori
         reference_mesh = plot_heatmap(reference_ax, data, settings)
         reference_fig.canvas.draw()
         settings.first_radial_bin = first_bin
-        fig, axes = make_heatmap([data], [np.array([5, 30])], settings)
+        fig, axes = make_heatmap([data], [[ProteinLandmark("A", "1", 5, 30)]], settings)
         fig.canvas.draw()
         mesh = axes[0].collections[-1]
         cutoff = grid.r.bin_edges[first_bin]
@@ -160,59 +163,30 @@ def test_first_radial_bin_rejects_invalid_indices(index, error):
         plt.close(fig)
 
 
-@pytest.mark.parametrize("color_by_row", [False, True])
-@pytest.mark.parametrize("r_min", [0, 20, 40])
-def test_landmark_cutoff_preserves_colors_coordinates_and_boundary(color_by_row, r_min):
-    from matplotlib.colors import to_rgba
-    from dta.plotting import plot_landmarks
-
-    landmarks = np.array([[5., 0., 20., 90., 30., 180.],
-                        [30., 45., 5., 135., 20., 225.]])
-    original = landmarks.copy()
-    palette = ["purple", "blue", "green"]
-    fig, ax = plt.subplots(subplot_kw={"projection": "polar"})
-    try:
-        plot_landmarks(landmarks, color_by_row=color_by_row, ax=ax, colorlist=palette, r_min=r_min)
-        for row_index, (coordinates, markers) in enumerate(zip(landmarks, ax.collections)):
-            visible = coordinates[::2] >= r_min
-            expected = np.column_stack((np.deg2rad(coordinates[1::2][visible]),
-                                        coordinates[::2][visible]))
-            np.testing.assert_array_equal(markers.get_offsets(), expected)
-            if np.any(visible):
-                expected_colors = ([to_rgba(palette[row_index])] if color_by_row else
-                                   [to_rgba(color) for color, keep in zip(palette, visible) if keep])
-                np.testing.assert_array_equal(markers.get_facecolors(), expected_colors)
-                expected_edges = np.array(expected_colors)
-                expected_edges[:, :3] *= 0.5
-                np.testing.assert_array_equal(markers.get_edgecolors(), expected_edges)
-        np.testing.assert_array_equal(landmarks, original)
-    finally:
-        plt.close(fig)
-
-
-def test_heatmap_uses_first_radial_bin_to_hide_landmark_markers():
-    settings = HeatmapSettings(["lipid"], ["leaflet"], (4, 4),
-                               PolarBinGrid(0, 40, 4, 4), first_radial_bin=2)
-    settings.colormap = make_custom_colormap()
-    landmarks = np.array([5., 0., 20., 90., 30., 180.])
-    original = landmarks.copy()
+@pytest.mark.parametrize("first_bin, expected_radii", [(0, [5, 20, 30]), (2, [20, 30])])
+def test_heatmap_uses_first_radial_bin_to_hide_landmark_markers(first_bin, expected_radii):
+    """Keep boundary-centered markers and draw the cutoff disk above their edges."""
+    settings = HeatmapSettings(
+        ["lipid"], ["leaflet"], (4, 4), PolarBinGrid(0, 40, 4, 4),
+        first_radial_bin=first_bin,
+    )
+    landmarks = [
+        ProteinLandmark("A", "1", 5, 0),
+        ProteinLandmark("B", "1", 20, 90),
+        ProteinLandmark("C", "1", 30, 180),
+    ]
     fig, axes = make_heatmap([np.ones((4, 4))], [landmarks], settings)
     try:
         markers = axes[0].collections[0]
-        np.testing.assert_array_equal(markers.get_offsets()[:, 1], [20, 30])
-        assert axes[0].patches[0].get_zorder() > markers.get_zorder()
-        np.testing.assert_array_equal(landmarks, original)
+        np.testing.assert_array_equal(markers.get_offsets()[:, 1], expected_radii)
+        if first_bin:
+            assert axes[0].patches[0].get_zorder() > markers.get_zorder()
     finally:
         plt.close(fig)
 
 
-@pytest.mark.parametrize("input_type", [list, np.array])
-def test_flat_landmark_input_preserves_seven_rgba_colors(input_type):
-    from dta.plotting import plot_landmarks
-
-    radii = np.arange(7) * 10.
-    angles_degrees = np.arange(7) * 30.
-    coordinates = input_type(np.column_stack((radii, angles_degrees)).ravel())
+def test_heatmap_preserves_rgba_landmark_colors_and_outlines():
+    """Keep palette colors and opacity at the boundary and outside it."""
     palette = np.array([
         [0.2, 0.4, 0.6, 0.3], [0.3, 0.5, 0.7, 0.4],
         [0.4, 0.6, 0.8, 0.5], [0.5, 0.7, 0.9, 0.6],
@@ -220,48 +194,26 @@ def test_flat_landmark_input_preserves_seven_rgba_colors(input_type):
         [0.8, 1.0, 0.3, 0.9],
     ])
     original_palette = palette.copy()
-    fig, ax = plt.subplots(subplot_kw={"projection": "polar"})
-    try:
-        result = plot_landmarks(coordinates, False, ax, markersize=50,
-                              colorlist=palette, r_min=20)
-        assert result is ax
-        markers = ax.collections[0]
-        expected_positions = np.column_stack((np.deg2rad(angles_degrees[2:]), radii[2:]))
-        np.testing.assert_array_equal(markers.get_offsets(), expected_positions)
-        np.testing.assert_array_equal(markers.get_facecolors(), palette[2:])
-        np.testing.assert_array_equal(markers.get_edgecolors()[:, :3], palette[2:, :3] / 2)
-        np.testing.assert_array_equal(markers.get_edgecolors()[:, 3], palette[2:, 3])
-        np.testing.assert_array_equal(markers.get_linewidths(), [1.0])
-        np.testing.assert_array_equal(palette, original_palette)
-    finally:
-        plt.close(fig)
-
-
-@pytest.mark.parametrize("color_by_row", [False, True])
-def test_heatmap_landmark_color_settings(color_by_row):
-    from matplotlib.colors import to_rgba
-
-    palette = ["gold", "navy", "teal"]
     settings = HeatmapSettings(
-        ["lipid"], ["leaflet"], (4, 4), PolarBinGrid(0, 40, 4, 4),
-        first_radial_bin=2, landmark_colors=palette,
+        ["lipid"], ["leaflet"], (4, 4), PolarBinGrid(0, 80, 8, 4), first_radial_bin=2,
+        landmark_settings=LandmarkSettings(landmark_colors=palette, show_legend="none"),
     )
-    settings.colormap = make_custom_colormap()
-    settings.color_landmarks_by_row = color_by_row
-    landmarks = np.array([[5., 0., 20., 90., 30., 180.],
-                          [30., 45., 5., 135., 20., 225.]])
-    original = landmarks.copy()
-    fig, axes = make_heatmap([np.ones((4, 4))], [landmarks], settings)
+    landmarks = [
+        ProteinLandmark("A", str(i + 1), i * 10, i * 30)
+        for i in range(len(palette))
+    ]
+    fig, axes = make_heatmap([np.ones((8, 4))], [landmarks], settings)
     try:
-        for row_index, markers in enumerate(axes[0].collections[:2]):
-            positions = landmarks[row_index].reshape(-1, 2)
-            visible = positions[:, 0] >= 20
-            np.testing.assert_array_equal(markers.get_offsets()[:, 1], positions[visible, 0])
-            expected_colors = ([to_rgba(palette[row_index])] if color_by_row else
-                               [to_rgba(color) for color, keep in zip(palette, visible) if keep])
-            np.testing.assert_array_equal(markers.get_facecolors(), expected_colors)
-        np.testing.assert_array_equal(landmarks, original)
-        assert settings.landmark_colors == palette
+        markers = axes[0].collections[:-1]
+        radii = np.arange(2, 7) * 10
+        angles = np.arange(2, 7) * 30
+        expected_positions = np.column_stack((np.deg2rad(angles), radii))
+        np.testing.assert_allclose(np.concatenate([item.get_offsets() for item in markers]), expected_positions)
+        np.testing.assert_array_equal(np.concatenate([item.get_facecolors() for item in markers]), palette[2:])
+        edges = np.concatenate([item.get_edgecolors() for item in markers])
+        np.testing.assert_array_equal(edges[:, :3], palette[2:, :3] / 2)
+        np.testing.assert_array_equal(edges[:, 3], palette[2:, 3])
+        np.testing.assert_array_equal(palette, original_palette)
     finally:
         plt.close(fig)
 
@@ -275,7 +227,7 @@ def test_density_panels_share_one_colorbar_limit(maximum, expected):
     )
     outer = np.array([[10, 10, 10, 10], [0, 0.01, 0.02, 0.04]])
     inner = np.array([[20, 20, 20, 20], [0.01, 0.02, 0.03, 0.08]])
-    fig, axes = make_heatmap([outer, inner], [np.array([15, 30])] * 2, settings, quantity="density")
+    fig, axes = make_heatmap([outer, inner], [[ProteinLandmark("A", "1", 15, 30)]] * 2, settings, quantity="density")
     try:
         fig.canvas.draw()
         outer_mesh, inner_mesh = [ax.collections[-1] for ax in axes]
@@ -291,8 +243,8 @@ def test_density_panels_share_one_colorbar_limit(maximum, expected):
         plt.close(fig)
 
 
-@pytest.mark.parametrize("color_by_row", [False, True])
-def test_heatmap_default_landmark_colors_extend_past_seven(color_by_row):
+@pytest.mark.parametrize("color_by", ["occupancy", "chain"])
+def test_heatmap_default_landmark_colors_extend_past_seven(color_by):
     from matplotlib.colors import to_rgba_array
 
     original_colors = to_rgba_array([
@@ -300,11 +252,15 @@ def test_heatmap_default_landmark_colors_extend_past_seven(color_by_row):
         "tab:brown", "tab:olive", "tab:orange",
     ])
     radii = np.arange(1., 12.)
-    coordinates = np.column_stack((radii, radii * 20))
-    landmarks = coordinates if color_by_row else coordinates.ravel()
+    landmarks = [
+        ProteinLandmark(chr(ord("A") + i), str(i + 1), radius, radius * 20)
+        for i, radius in enumerate(radii)
+    ]
     settings = HeatmapSettings(
         ["lipid"], ["leaflet"], (4, 4), PolarBinGrid(0, 12, 12, 4),
-        color_landmarks_by_row=color_by_row,
+        landmark_settings=LandmarkSettings(
+            color_by=color_by, show_legend="none",
+        ),
     )
     data = np.ones((12, 4))
     fig, axes = make_heatmap([data], [landmarks], settings)

@@ -189,12 +189,30 @@ def test_dg_uses_aggregated_site_and_bulk_histograms(symmetric_site):
     assert symmetric_site.dG == pytest.approx(expected)
 
 
-def test_dg_std_is_standard_deviation_across_constituent_sites(symmetric_site):
-    """Verify dG_std measures affinity variation among symmetry-related constituent Sites."""
+def test_dg_std_is_sample_standard_deviation_across_constituent_sites(symmetric_site):
+    """Verify dG_std reports the sample SD of individual subunit affinities."""
     _populate_histograms(symmetric_site)
 
-    expected = np.std(np.array([site.dG for site in symmetric_site]))
+    expected = np.std([site.dG for site in symmetric_site], ddof=1)
     assert symmetric_site.dG_std == pytest.approx(expected)
+
+
+@pytest.mark.parametrize("nonfinite_affinity", [np.nan, np.inf, -np.inf])
+def test_dg_std_rejects_nonfinite_affinities(symmetric_site, monkeypatch, nonfinite_affinity):
+    """Verify the sample SD requires every subunit estimate to be finite."""
+    _populate_histograms(symmetric_site)
+    first_site = symmetric_site.sites[0]
+    original_dg = Site.dG
+
+    def get_dg(site):
+        if site is first_site:
+            return nonfinite_affinity
+        return original_dg.__get__(site)
+
+    monkeypatch.setattr(Site, "dG", property(get_dg))
+
+    with pytest.raises(ValueError, match="requires all Site[.]dG estimates to be finite"):
+        _ = symmetric_site.dG_std
 
 
 def test_predict_accessible_area_uses_modes(symmetric_site):

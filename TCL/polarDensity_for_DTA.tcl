@@ -83,7 +83,7 @@ proc getAvgHeight {sel startFrm endFrm {step 1}} {
 
 ;#Outputs radial position of TMD centers to file for each leaflet
 ;#Calculated using the midplane_selstr specified in the config to determine leaflet.
-proc output_inclusion_centers {{a ""} } {
+proc output_inclusion_centers {stem} {
     global params
     ;# list for the chain names
     ;# finds the center of the membranes
@@ -93,7 +93,7 @@ proc output_inclusion_centers {{a ""} } {
     ;# calculates the center of mass for subunit alpha helices in both leaflets
     puts "Writing coordinates for [llength $params(chainlist)] chains and [llength $params(helixlist)] helices per chain"
     foreach eq {"<" ">"} eqtxt {"lwr" "upr"} {
-        set fout [open [file join $params(output_dir) "Protein${a}_coords_${eqtxt}.dat"] w]
+        set fout [open [file join $params(output_dir) "${stem}.Protein_coords_${eqtxt}.dat"] w]
         puts $fout  "# chain/occupancy: r_val theta_val ... "
         set warning_text ""
         foreach chnm $params(chainlist) {
@@ -704,7 +704,7 @@ proc polarDensityBin { config_file_script } {
             Align "occupancy $params(helixlist) and $params(backbone_selstr)"
         }
         ;# outputs protein positions
-        output_inclusion_centers
+        output_inclusion_centers $stem
 
         set area [get_avg_area]
 
