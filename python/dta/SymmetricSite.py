@@ -9,13 +9,7 @@ from __future__ import annotations
 import numpy as np
 from dta.Site import Site
 from dta.bin_logic import BinAddress
-from dta.utils import (
-    aggregate_site_counts_histograms,
-    calculate_dG,
-    calculate_hist_mean,
-    calculate_hist_mode,
-    check_bulk_counts_histogram,
-)
+from dta.utils import calculate_hist_mode, calculate_hist_mean, calculate_dG, aggregate_site_counts_histograms, check_bulk_counts_histogram
 
 
 class SymmetricSite:
@@ -60,7 +54,8 @@ class SymmetricSite:
     dG : float
         The binding affinity of the lipid for the Site, in kcal/mol.
     dG_std : float
-        The sample standard deviation (kcal/mol) of the individual subunit affinities.
+        The standard deviation of the mean binding affinity for the Sites that
+        comprise this SymmetricSite.
     """
 
     def __init__(self, symmetry: int, base_site: Site):
@@ -213,23 +208,19 @@ class SymmetricSite:
     @property
     def dG_std(self) -> float:
         """
-        Return the sample standard deviation of individual subunit affinities.
+        Calculate the standard deviation of the delta G values across the \
+        constituent Sites that comprise this SymmetricSite.
 
-        Each constituent Site.dG contributes one value. The result uses
-        ddof=1 and is in kcal/mol.
+        Returns
+        -------
+        float
+            The standard deviation
 
-        Raises
-        ------
-        ValueError
-            If there are fewer than two constituent estimates or any estimate
-            is NaN or infinite.
         """
-        if len(self.sites) < 2:
-            raise ValueError("dG_std requires at least two Site.dG estimates.")
-        values = [site.dG for site in self.sites]
-        if not np.isfinite(values).all():
-            raise ValueError("dG_std requires all Site.dG estimates to be finite.")
-        return np.std(values, ddof=1)
+        dGs = []
+        for site in self.sites:
+            dGs.append(site.dG)
+        return np.std(np.array(dGs))
 
     def copy(self, new_name: str) -> SymmetricSite:
         """
