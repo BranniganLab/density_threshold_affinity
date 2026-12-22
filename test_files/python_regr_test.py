@@ -46,7 +46,7 @@ def analyze_sample_outputs():
 def test_if_delta_G_matches():
     site = analyze_sample_outputs()
     assert round(site.dG, 2) == -1.45, "Delta G value no longer matches!"
-    assert round(site.dG_std, 2) == 0.05, "Standard deviation no longer matches!"
+    assert round(site.dG_std, 2) == 0.07, "Standard deviation no longer matches!"
 
 
 @pytest.mark.xfail(strict=True)

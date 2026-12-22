@@ -220,7 +220,7 @@ class SymmetricSite:
         dGs = []
         for site in self.sites:
             dGs.append(site.dG)
-        return np.std(np.array(dGs))
+        return np.std(np.array(dGs), ddof=1)
 
     def copy(self, new_name: str) -> SymmetricSite:
         """
