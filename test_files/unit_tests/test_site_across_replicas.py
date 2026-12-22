@@ -222,6 +222,7 @@ def test_dg_std_is_standard_deviation_across_replica_affinities(
     """Verify dG_std reports between-replica affinity variation as a convergence diagnostic."""
     expected = np.std(
         np.array([site.dG for site in populated_site_across_replicas]),
+        ddof=1,
     )
 
     assert populated_site_across_replicas.dG_std == pytest.approx(expected)

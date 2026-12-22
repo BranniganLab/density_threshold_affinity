@@ -193,7 +193,7 @@ def test_dg_std_is_standard_deviation_across_constituent_sites(symmetric_site):
     """Verify dG_std measures affinity variation among symmetry-related constituent Sites."""
     _populate_histograms(symmetric_site)
 
-    expected = np.std(np.array([site.dG for site in symmetric_site]))
+    expected = np.std(np.array([site.dG for site in symmetric_site]), ddof=1)
     assert symmetric_site.dG_std == pytest.approx(expected)
 
 
