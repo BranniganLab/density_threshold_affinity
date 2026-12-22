@@ -181,6 +181,9 @@ class SiteAcrossReplicas:
         across SymmetricSite delta Gs. It will not be computed across all
         constituent Site delta Gs.
 
+        The sample standard deviation (ddof=1) is undefined for one replica.
+        In that case, the property returns NaN and emits a RuntimeWarning.
+
         Returns
         -------
         float
