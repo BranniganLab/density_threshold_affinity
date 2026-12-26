@@ -45,11 +45,22 @@ def test_duplicate_inventory_entry(inventory):
     """Reordering paths or changing labels cannot evade duplicate detection."""
     original = inventory.records[0]
     alias = SimulationRecord("alias", reversed(original.files))
-    with pytest.raises(ValueError, match="duplicates"):
-        inventory.add(alias)
+    assert inventory.add(alias) == 0
+    assert inventory.records[0] is original
     with pytest.raises(ValueError, match="outside"):
         inventory.remove(alias)
     assert len(inventory) == 3
+
+
+def test_add_counts(inventory):
+    """Count only new records for individual, batch and empty inputs."""
+    a, b, c = inventory.records
+    result = SimulationManifest()
+    assert result.add(a) == 1
+    assert result.add([b, a, c, b]) == 2
+    assert result.add([]) == 0
+    assert result.records == (a, b, c)
+    assert SimulationManifest([a, a]).records == (a,)
 
 
 def test_cumulative_searches(inventory, tmp_path):
@@ -57,12 +68,12 @@ def test_cumulative_searches(inventory, tmp_path):
     a, b, c = inventory.records
     alias = SimulationRecord("renamed", reversed(a.files), metadata={"seed": 99})
     extra = SimulationRecord("rep", [tmp_path / "topology", tmp_path / "D"])
-    inventory.extend(iter([alias, extra, extra]))
-    inventory.extend([a, extra])
+    assert inventory.add(iter([alias, extra, extra])) == 1
+    assert inventory.add([a, extra]) == 0
     assert inventory.records == (a, b, c, extra)
     assert a.metadata["seed"] == 0
     with pytest.raises(TypeError):
-        inventory.extend(["invalid"])
+        inventory.add(["invalid"])
 
 
 def test_unregistered_record(inventory, tmp_path):
@@ -78,7 +89,7 @@ def test_elic_groups_are_external(tmp_path):
     """Build study groups from twelve records accumulated across directories."""
     inventory = SimulationManifest()
     for structure in "ABC":
-        inventory.extend(
+        inventory.add(
             SimulationRecord(
                 f"rep{i}", tmp_path / structure / str(i),
                 metadata={"structure": structure},
@@ -112,7 +123,7 @@ def test_portable_inventory(inventory, tmp_path, monkeypatch):
     path = (tmp_path / "data.json").rename(moved / "data.json")
     monkeypatch.chdir(tmp_path.parent)
     restored = SimulationManifest.load(path)
-    restored.extend([SimulationRecord("alias", [moved / "A", moved / "topology"])])
+    restored.add([SimulationRecord("alias", [moved / "A", moved / "topology"])])
     assert len(restored) == 3
     assert restored.records[0].files == (moved / "topology", moved / "A")
     for original, record in zip(inventory, restored):

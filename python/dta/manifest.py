@@ -20,7 +20,7 @@ class SimulationManifest:
 
     Notes
     -----
-    Use extend() for overlapping search results. Existing records retain
+    Use add() for overlapping search results. Existing records retain
     their annotations. Define replica sets separately from selected records.
 
     Examples
@@ -29,15 +29,15 @@ class SimulationManifest:
     >>> inventory = SimulationManifest([record])
     >>> selected = inventory.select(structure="A")
     >>> inventory.update_metadata(selected, temperature=320)
-    >>> inventory.extend([record, SimulationRecord("rep2", "b")])
+    >>> inventory.add([record, SimulationRecord("rep2", "b")])
+    1
     >>> len(inventory)
     2
     """
 
     def __init__(self, records: Iterable[SimulationRecord] = ()) -> None:
         self._records: dict[frozenset[Path], SimulationRecord] = {}
-        for record in records:
-            self.add(record)
+        self.add(records)
 
     def __iter__(self) -> Iterator[SimulationRecord]:
         return iter(self._records.values())
@@ -50,31 +50,26 @@ class SimulationManifest:
         """Return the registered records in insertion order."""
         return tuple(self)
 
-    def add(self, record: SimulationRecord) -> None:
-        """Register a simulation once, regardless of file order or label."""
-        if not isinstance(record, SimulationRecord):
-            raise TypeError("Expected a SimulationRecord.")
-        key = frozenset(record.files)
-        if key in self._records:
-            raise ValueError(f"{record.name!r} duplicates files in the manifest.")
-        self._records[key] = record
+    def add(self, records: SimulationRecord | Iterable[SimulationRecord]) -> int:
+        """Append one simulation or an iterable and return the number added.
+
+        Keep the first record for each complete set of file paths, including
+        its annotations and position. Repeating a search returns zero.
+        """
+        if isinstance(records, SimulationRecord):
+            records = (records,)
+        before = len(self)
+        for record in records:
+            if not isinstance(record, SimulationRecord):
+                raise TypeError("Expected a SimulationRecord.")
+            self._records.setdefault(frozenset(record.files), record)
+        return len(self) - before
 
     def remove(self, record: SimulationRecord) -> None:
         """Forget a record without changing its files or external groups."""
         if record not in self:
             raise ValueError("Record is outside the manifest.")
         del self._records[frozenset(record.files)]
-
-    def extend(self, records: Iterable[SimulationRecord]) -> None:
-        """Append unseen simulations from a search in the order encountered.
-
-        Unlike add(), skip duplicates within or across searches. Keep the
-        first record and its annotations even if a later label differs.
-        """
-        for record in records:
-            if not isinstance(record, SimulationRecord):
-                raise TypeError("Expected a SimulationRecord.")
-            self._records.setdefault(frozenset(record.files), record)
 
     @property
     def metadata_fields(self) -> set[str]:
