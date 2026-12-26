@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+import tempfile
 from collections.abc import Iterable, Iterator
 from pathlib import Path
 
@@ -88,7 +89,7 @@ class SimulationManifest:
         if unknown:
             raise ValueError(f"Unknown metadata fields: {sorted(unknown)}")
         choices = {
-            key: value if isinstance(value, (list, tuple, set)) else (value,)
+            key: tuple(value) if isinstance(value, (list, tuple, set)) else (value,)
             for key, value in filters.items()
         }
         return tuple(
@@ -144,13 +145,29 @@ class SimulationManifest:
             raise ValueError(
                 "Use JSON values and string keys for contents and metadata."
             )
-        target.write_text(encoded + "\n", encoding="utf-8")
+        stream = tempfile.NamedTemporaryFile(
+            mode="w", encoding="utf-8", dir=target.parent, delete=False
+        )
+        temporary = Path(stream.name)
+        try:
+            with stream:
+                stream.write(encoded + "\n")
+            temporary.replace(target)
+        except BaseException:
+            temporary.unlink(missing_ok=True)
+            raise
 
     @classmethod
     def load(cls, path: str | Path) -> SimulationManifest:
         """Restore the inventory, resolving relative paths at the manifest."""
         source = Path(path).resolve()
-        data = json.loads(source.read_text(encoding="utf-8"))
+
+        def reject_constant(value: str) -> None:
+            raise ValueError(f"Invalid JSON number: {value}")
+
+        data = json.loads(
+            source.read_text(encoding="utf-8"), parse_constant=reject_constant
+        )
         if not isinstance(data, dict) or data.get("version") != 1:
             raise ValueError("Unsupported manifest version.")
         try:

@@ -1,6 +1,8 @@
 """Test inventory management independently of the coordinate export format."""
 
 import json
+import tempfile
+from pathlib import Path
 
 import pytest
 
@@ -161,3 +163,62 @@ def test_empty_inventory(tmp_path):
     path.write_text('{"version": 2}')
     with pytest.raises(ValueError, match="version"):
         SimulationManifest.load(path)
+
+
+def test_set_filter_with_unhashable_metadata(inventory):
+    """Skip nonmatching lists and dictionaries without losing scalar matches."""
+    a, b, c = inventory.records
+    a.metadata["state"] = ["open"]
+    b.metadata["state"] = {"name": "open"}
+    assert inventory.select(state={"open", "closed"}) == (c,)
+
+
+@pytest.mark.parametrize("constant", ["NaN", "Infinity", "-Infinity"])
+def test_nonfinite_json(tmp_path, constant):
+    """Reject nonstandard JSON numbers even when nested in annotations."""
+    path = tmp_path / "data.json"
+    record = {
+        "name": "a",
+        "files": ["a"],
+        "metadata": {"values": [float(constant)]},
+        "contents": {},
+    }
+    path.write_text(json.dumps({"version": 1, "records": [record]}))
+    with pytest.raises(ValueError, match=constant):
+        SimulationManifest.load(path)
+
+
+@pytest.mark.parametrize("stage", ["write", "close", "replace"])
+def test_failed_save_preserves_manifest(inventory, tmp_path, monkeypatch, stage):
+    """Keep the original bytes and remove partial output at each failure point."""
+    path = tmp_path / "inventory.json"
+    inventory.save(path)
+    original = path.read_bytes()
+    inventory.update_metadata(inventory, temperature=320)
+    create = tempfile.NamedTemporaryFile
+
+    def failing_file(**kwargs):
+        stream = create(**kwargs)
+        assert Path(stream.name).parent == tmp_path
+        operation = getattr(stream.file, stage)
+
+        def fail(*args):
+            delattr(stream.file, stage)
+            operation(*args)
+            raise OSError(stage)
+
+        setattr(stream.file, stage, fail)
+        return stream
+
+    def failing_replace(source, destination):
+        assert destination == path
+        raise OSError(stage)
+
+    if stage == "replace":
+        monkeypatch.setattr(Path, "replace", failing_replace)
+    else:
+        monkeypatch.setattr(tempfile, "NamedTemporaryFile", failing_file)
+    with pytest.raises(OSError, match=stage):
+        inventory.save(path)
+    assert path.read_bytes() == original
+    assert list(tmp_path.iterdir()) == [path]
