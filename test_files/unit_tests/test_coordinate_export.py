@@ -36,6 +36,10 @@ proc mock {op args} {
                 if {$::selection eq "fail" && $::frame == 2} {error "Missing frame"}
                 return [list [list $::frame -2.5 3] {4 5 6}]
             }
+            if {[lindex $args 0] eq "user user2 user3 user4"} {
+                if {$::selection eq "short" && $::frame == 2} {return {{1 2 3 4}}}
+                return [list [list $::frame -2.5 0 4] [list 5 6 7 [expr {10 + $::frame}]]]
+            }
             return {{2 9 11 8 PC PO4 {} MEM 72 0} {7 9 12 9 PC BB B {A,"B} 72 1}}
         }
         delete {unset ::selection}
@@ -87,10 +91,23 @@ class TestCoordinateExport(unittest.TestCase):
         np.testing.assert_array_equal(data, [[[1, -2.5, 3], [4, 5, 6]],
                                              [[3, -2.5, 3], [4, 5, 6]]])
 
+    def test_user_fields(self):
+        """Keep all four values aligned with atom rows across strided frames."""
+        self.export("all", "-first", "1", "-stride", "2")
+        meta = json.loads((self.out / "metadata.json").read_text())
+        self.assertEqual(meta["format_version"], 2)
+        self.assertEqual(meta["user_fields"], ["user", "user2", "user3", "user4"])
+        self.assertEqual(meta["user_shape"], [2, 2, 4])
+        values = np.fromfile(self.out / "user.bin", dtype=meta["dtype"])
+        np.testing.assert_array_equal(
+            values.reshape(meta["user_shape"]),
+            [[[1, -2.5, 0, 4], [5, 6, 7, 11]], [[3, -2.5, 0, 4], [5, 6, 7, 13]]],
+        )
+
     def test_failures(self):
         """Reject invalid inputs and clean up a failure midway through writing."""
         for args in [("none",), ("all", "-stride", "0"), ("all", "-last", "4"),
-                     ("fail",)]:
+                     ("fail",), ("short",)]:
             with self.subTest(args=args):
                 with self.assertRaises(subprocess.CalledProcessError):
                     self.export(*args)

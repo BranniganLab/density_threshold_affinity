@@ -19,7 +19,7 @@ set ::coordinateExportVersionFile [file join [file dirname [file normalize [info
 #   -time0          Time of loaded frame zero in ps (default: 0).
 #   -preparation    Optional note describing how the molecule was prepared.
 # Results:
-#   Return the normalized directory path after closing all four files.
+#   Return the normalized directory path after closing all five files.
 #   On failure, discard the staged output and propagate the error.
 proc exportCoordinates {molid selection directory args} {
     set options [coordinateExportOptions $molid {*}$args]
@@ -36,16 +36,17 @@ proc exportCoordinates {molid selection directory args} {
 
         # Keep channel ownership here so partial opens can be cleaned up.
         file mkdir $tmp
-        foreach name {atoms.csv frames.csv coordinates.bin metadata.json} {
+        foreach name {atoms.csv frames.csv coordinates.bin user.bin metadata.json} {
             set out($name) [open [file join $tmp $name] w]
             lappend channels $out($name)
             fconfigure $out($name) -translation lf -encoding utf-8
         }
         fconfigure $out(coordinates.bin) -translation binary
+        fconfigure $out(user.bin) -translation binary
 
         writeExportAtoms $out(atoms.csv) $sel
         set frames [writeExportFrames $out(frames.csv) $out(coordinates.bin) \
-            $molid $sel $count $options]
+            $out(user.bin) $molid $sel $count $options]
         writeExportMetadata $out(metadata.json) $molid $selection $options $count $frames
 
         foreach ch $channels {close $ch}
@@ -111,14 +112,15 @@ proc writeExportAtoms {channel sel} {
 # Arguments:
 #   frameChannel   Open text channel for frame indices, times and cell data.
 #   xyzChannel     Open binary channel for little-endian float32 XYZ triplets.
+#   userChannel    Binary channel for user through user4, in XYZ atom order.
 #   molid          VMD molecule ID supplying the periodic cell.
 #   sel            Fixed VMD atom selection command advanced by this procedure.
 #   count          Expected number of atoms per frame.
 #   options        Dictionary returned by coordinateExportOptions.
 # Results:
-#   Return the number of frames written. Leave both channels open and the
+#   Return the number of frames written. Leave all channels open and the
 #   selection at the last exported frame.
-proc writeExportFrames {frameChannel xyzChannel molid sel count options} {
+proc writeExportFrames {frameChannel xyzChannel userChannel molid sel count options} {
     array set opt $options
     puts $frameChannel "frame,time_ps,a,b,c,alpha,beta,gamma"
     set time ""
@@ -128,6 +130,10 @@ proc writeExportFrames {frameChannel xyzChannel molid sel count options} {
         set xyz [concat {*}[$sel get {x y z}]]
         if {[llength $xyz] != 3 * $count} {error "Invalid coordinates at frame $f"}
         puts -nonewline $xyzChannel [binary format r* $xyz]
+        set values [concat {*}[$sel get {user user2 user3 user4}]]
+        if {[llength $values] != 4 * $count} {error "Invalid user fields at frame $f"}
+        puts -nonewline $userChannel [binary format r* $values]
+
         set cell [molinfo $molid get {a b c alpha beta gamma} frame $f]
         if {$opt(-dt) ne ""} {set time [expr {$opt(-time0) + $f * double($opt(-dt))}]}
         puts $frameChannel "$f,$time,[join $cell ,]"
@@ -162,7 +168,7 @@ proc writeExportMetadata {channel molid selection options count frames} {
         lappend paths [jsonString $path]
     }
     set metadata [dict create \
-        format_version 1 \
+        format_version 2 \
         dta_version [jsonString $version] \
         source_files [format {[%s]} [join $paths ", "]] \
         selection [jsonString $selection] \
@@ -174,6 +180,8 @@ proc writeExportMetadata {channel molid selection options count frames} {
         n_frames $frames \
         dtype [jsonString "<f4"] \
         shape [format {[%d, %d, 3]} $frames $count] \
+        user_fields {["user", "user2", "user3", "user4"]} \
+        user_shape [format {[%d, %d, 4]} $frames $count] \
         order [jsonString "C"] \
         axes [jsonString "xyz"] \
         length_unit [jsonString "angstrom"] \
