@@ -8,7 +8,7 @@ landmarks first. In the Tk Console, with the repository as the working directory
 
 ```tcl
 source TCL/export_coordinates.tcl
-::dta::exportCoordinates [molinfo top] {resname DPPC CHOL or name BB} replica_01 \
+exportCoordinates [molinfo top] {resname DPPC CHOL or name BB} replica_01 \
     -first 0 -stride 10 -dt 20 -time0 0 \
     -preparation {Wrapped whole lipids and aligned protein backbone to frame 0}
 ```

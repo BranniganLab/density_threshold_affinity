@@ -1,9 +1,7 @@
 # Source in VMD after preparing the molecule. See coordinate_export.md.
-namespace eval ::dta {
-    variable versionFile [file join [file dirname [file normalize [info script]]] .. python dta _version.py]
-}
+set ::coordinateExportVersionFile [file join [file dirname [file normalize [info script]]] .. python dta _version.py]
 
-proc ::dta::jsonString {value} {
+proc jsonString {value} {
     set escapes [list \\ \\\\ \" \\\"]
     for {set i 0} {$i < 32} {incr i} {
         lappend escapes [format %c $i] [format {\u%04x} $i]
@@ -11,7 +9,7 @@ proc ::dta::jsonString {value} {
     return "\"[string map $escapes $value]\""
 }
 
-proc ::dta::csvRow {fields} {
+proc csvRow {fields} {
     set row {}
     foreach field $fields {
         lappend row "\"[string map [list {"} {""}] $field]\""
@@ -21,8 +19,7 @@ proc ::dta::csvRow {fields} {
 
 # Time is optional because some input formats lack reliable timestamps.
 # time0 is the time of VMD frame zero. dt is per loaded frame before striding.
-proc ::dta::exportCoordinates {molid selection directory args} {
-    variable versionFile
+proc exportCoordinates {molid selection directory args} {
     set n [molinfo $molid get numframes]
     array set opt [list -first 0 -last [expr {$n - 1}] -stride 1 -time0 0 -dt {} -preparation {}]
     if {[llength $args] % 2} {error "Expected option/value pairs"}
@@ -46,8 +43,8 @@ proc ::dta::exportCoordinates {molid selection directory args} {
     if {[file exists $tmp]} {error "Staging directory already exists: $tmp"}
     set channels {}
     set version unknown
-    if {[file readable $versionFile]} {
-        set fh [open $versionFile r]
+    if {[file readable $::coordinateExportVersionFile]} {
+        set fh [open $::coordinateExportVersionFile r]
         regexp {__version__\s*=\s*"([^"]+)"} [read $fh] match version
         close $fh
     }

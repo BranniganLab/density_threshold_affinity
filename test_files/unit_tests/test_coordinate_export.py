@@ -41,7 +41,7 @@ proc mock {op args} {
         delete {unset ::selection}
     }
 }
-::dta::exportCoordinates 7 [lindex $argv 1] replica {*}[lrange $argv 2 end]
+exportCoordinates 7 [lindex $argv 1] replica {*}[lrange $argv 2 end]
 """
 
 
