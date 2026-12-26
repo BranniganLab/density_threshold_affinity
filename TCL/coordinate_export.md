@@ -57,7 +57,7 @@ import pandas as pd
 
 root = Path("replica_01")
 meta = json.loads((root / "metadata.json").read_text(encoding="utf-8"))
-atoms = pd.read_csv(root / "atoms.csv", keep_default_na=False)
+atoms = pd.read_csv(root / "atom_index.csv", keep_default_na=False)
 frames = pd.read_csv(root / "frames.csv")
 xyz = np.memmap(root / "coordinates.bin", mode="r", dtype=meta["dtype"],
                 shape=tuple(meta["shape"]))
@@ -67,7 +67,7 @@ print(dict(zip(meta["user_fields"], user[0, 0])))
 print(frames.iloc[0].frame, atoms.iloc[0]["index"], xyz[0, 0])
 ```
 
-- `atoms.csv` records VMD index, resid, residue, fragment, resname, name,
+- `atom_index.csv` records VMD index, resid, residue, fragment, resname, name,
   chain, segname, mass and occupancy. Use residue for a single-residue lipid
   when resid repeats. Fragment groups depend on the bonds known to VMD.
 - `frames.csv` records frame, time_ps, lengths a/b/c in Å and angles

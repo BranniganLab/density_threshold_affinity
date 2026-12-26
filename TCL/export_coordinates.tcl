@@ -5,7 +5,7 @@ set ::coordinateExportVersionFile [file join [file dirname [file normalize [info
 #
 # Export a prepared VMD molecule without changing its alignment or wrapping.
 # Selection membership is fixed at the first exported frame so every XYZ
-# triplet corresponds to the same row of atoms.csv throughout the export.
+# triplet corresponds to the same row of atom_index.csv throughout the export.
 #
 # Arguments:
 #   molid       VMD molecule ID with the desired trajectory already loaded.
@@ -39,7 +39,7 @@ proc exportCoordinates {molid selection directory args} {
 
         # Keep channel ownership here so partial opens can be cleaned up.
         file mkdir $tmp
-        foreach name {atoms.csv frames.csv coordinates.bin user.bin metadata.json} {
+        foreach name {atom_index.csv frames.csv coordinates.bin user.bin metadata.json} {
             set out($name) [open [file join $tmp $name] w]
             lappend channels $out($name)
             fconfigure $out($name) -translation lf -encoding utf-8
@@ -47,7 +47,7 @@ proc exportCoordinates {molid selection directory args} {
         fconfigure $out(coordinates.bin) -translation binary
         fconfigure $out(user.bin) -translation binary
 
-        writeExportAtoms $out(atoms.csv) $sel
+        writeExportAtoms $out(atom_index.csv) $sel
         set frames [writeExportFrames $out(frames.csv) $out(coordinates.bin) \
             $out(user.bin) $molid $sel $count $options]
         writeExportMetadata $out(metadata.json) $molid $selection $options $count $frames
@@ -97,7 +97,7 @@ proc coordinateExportOptions {molid args} {
 #
 # Write the static atom table in the same order used for coordinates.
 # Arguments:
-#   channel   Open text channel for atoms.csv.
+#   channel   Open text channel for atom_index.csv.
 #   sel       VMD atom selection command at the first exported frame.
 # Results:
 #   Write a header and one CSV row per atom. Leave the channel open.

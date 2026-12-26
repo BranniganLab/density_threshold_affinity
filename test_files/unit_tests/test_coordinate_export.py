@@ -76,7 +76,7 @@ class TestCoordinateExport(unittest.TestCase):
         self.assertEqual(meta["source_files"], ["a b.psf", "data.dcd"])
         self.assertEqual(meta["dtype"], "<f4")
         self.assertEqual(meta["shape"], [2, 2, 3])
-        with (self.out / "atoms.csv").open() as stream:
+        with (self.out / "atom_index.csv").open() as stream:
             atoms = list(csv.DictReader(stream))
         self.assertEqual([a["index"] for a in atoms], ["2", "7"])
         self.assertEqual([a["residue"] for a in atoms], ["11", "12"])
