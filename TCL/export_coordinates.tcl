@@ -9,7 +9,10 @@ set ::coordinateExportVersionFile [file join [file dirname [file normalize [info
 #
 # Arguments:
 #   molid       VMD molecule ID with the desired trajectory already loaded.
-#   selection   VMD atom selection text.
+#   selection   Any VMD atom selection. For membrane analysis, include the
+#               full protein and all beads of every membrane lipid. A spatial
+#               selection misses lipids that enter the region after -first.
+#               Apply radial cutoffs per frame during analysis instead.
 #   directory   New output directory. Existing paths are rejected.
 # Options:
 #   -first, -last   Inclusive loaded frame indices (default: all frames).

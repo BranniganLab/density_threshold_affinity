@@ -8,16 +8,37 @@ landmarks first. In the Tk Console, with the repository as the working directory
 
 ```tcl
 source TCL/export_coordinates.tcl
-exportCoordinates [molinfo top] {resname DPPC CHOL or name BB} replica_01 \
+exportCoordinates [molinfo top] {protein or resname DPPC CHOL} replica_01 \
     -first 0 -stride 10 -dt 20 -time0 0 \
     -preparation {Wrapped whole lipids and aligned protein backbone to frame 0}
 ```
 
-Replace the selection, timing and preparation note with your own. The destination
-must be new. Membership is fixed at the first exported frame even for spatial
-selections. Include every bead needed for later leaflet and conformation analysis.
-Coordinates are written as loaded, one frame at a time. The command neither
-performs alignment nor reconstructs prior transformations.
+Use a new destination directory and adjust the timing and preparation note
+to match your trajectory. The exporter writes coordinates as loaded, one frame
+at a time. Prepare any alignment and wrapping in VMD before exporting.
+
+## Choose what to export
+
+For most DTA analyses, include the full protein and every bead of every
+membrane lipid. Leave out water and ions to reduce file size unless you need
+them for later analyses. The exporter accepts any VMD selection and makes no
+automatic exclusions.
+
+The example assumes a DPPC/CHOL membrane. Replace those residue names with
+all lipid species in your system. Check the selection in VMD before exporting,
+especially for coarse-grained proteins. If `protein` misses beads, use your
+protein segment names, for example `{segname PROA PROB or resname DPPC CHOL}`.
+
+The export selection determines which atoms are available later. Keeping
+whole lipids lets you choose a headgroup subset in Python while retaining
+the beads needed for leaflet assignment and pose analysis.
+
+**Membership is fixed at the first exported frame.** A selection such as
+`{within 50 of protein}` omits lipids that diffuse into the region later
+and keeps those that move away. For density or occupancy measurements,
+apply `Rmax` separately to each frame during analysis.
+
+## Choose frames and timing
 
 By default all loaded frames are used. The optional bounds `-first` and `-last`
 are inclusive VMD indices, and `-stride` defaults to 1. These indices refer to
