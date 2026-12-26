@@ -56,30 +56,30 @@ import numpy as np
 import pandas as pd
 
 root = Path("replica_01")
-meta = json.loads((root / "metadata.json").read_text(encoding="utf-8"))
-atoms = pd.read_csv(root / "atom_index.csv", keep_default_na=False)
-frames = pd.read_csv(root / "frames.csv")
+meta = json.loads((root / "coordinate_export.json").read_text(encoding="utf-8"))
+atoms = pd.read_csv(root / "atom_properties.csv", keep_default_na=False)
+frames = pd.read_csv(root / "frame_properties.csv")
 xyz = np.memmap(root / "coordinates.bin", mode="r", dtype=meta["dtype"],
                 shape=tuple(meta["shape"]))
-user = np.memmap(root / "user.bin", mode="r", dtype=meta["dtype"],
+user = np.memmap(root / "user_fields.bin", mode="r", dtype=meta["dtype"],
                  shape=tuple(meta["user_shape"]))
 print(dict(zip(meta["user_fields"], user[0, 0])))
 print(frames.iloc[0].frame, atoms.iloc[0]["index"], xyz[0, 0])
 ```
 
-- `atom_index.csv` records VMD index, resid, residue, fragment, resname, name,
+- `atom_properties.csv` records VMD index, resid, residue, fragment, resname, name,
   chain, segname, mass and occupancy. Use residue for a single-residue lipid
   when resid repeats. Fragment groups depend on the bonds known to VMD.
-- `frames.csv` records frame, time_ps, lengths a/b/c in Å and angles
+- `frame_properties.csv` records frame, time_ps, lengths a/b/c in Å and angles
   alpha/beta/gamma in degrees exactly as supplied by VMD.
 - `coordinates.bin` stores headerless little-endian float32 values in Å.
   Each XYZ triplet corresponds to one atom row, with all atoms of each
   frame contiguous. Array indices are CSV row positions, starting at zero.
-- `user.bin` stores the selected atoms' VMD user values for every exported
+- `user_fields.bin` stores the selected atoms' VMD user values for every exported
   frame in the same little-endian float32 format and row order as XYZ.
   The shape is (frames, atoms, 4). The last axis follows `user_fields` in
-  metadata.json (user, user2, user3, user4). Assign values in VMD before
+  coordinate_export.json (user, user2, user3, user4). Assign values in VMD before
   exporting. The exporter reads them as supplied without assigning units.
   This file and its metadata were added in format version 2.
-- `metadata.json` records format version, DTA version, source filenames
+- `coordinate_export.json` records format version, DTA version, source filenames
   reported by VMD, selection, preparation note, frame bounds, units and layout.

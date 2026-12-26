@@ -71,17 +71,17 @@ class TestCoordinateExport(unittest.TestCase):
         note = 'aligned "A"\nwrapped'
         self.export("all", "-first", "1", "-stride", "2", "-dt", "5",
                     "-time0", "100", "-preparation", note)
-        meta = json.loads((self.out / "metadata.json").read_text())
+        meta = json.loads((self.out / "coordinate_export.json").read_text())
         self.assertEqual(meta["preparation"], note)
         self.assertEqual(meta["source_files"], ["a b.psf", "data.dcd"])
         self.assertEqual(meta["dtype"], "<f4")
         self.assertEqual(meta["shape"], [2, 2, 3])
-        with (self.out / "atom_index.csv").open() as stream:
+        with (self.out / "atom_properties.csv").open() as stream:
             atoms = list(csv.DictReader(stream))
         self.assertEqual([a["index"] for a in atoms], ["2", "7"])
         self.assertEqual([a["residue"] for a in atoms], ["11", "12"])
         self.assertEqual(atoms[1]["segname"], 'A,"B')
-        with (self.out / "frames.csv").open() as stream:
+        with (self.out / "frame_properties.csv").open() as stream:
             frames = list(csv.DictReader(stream))
         self.assertEqual([f["frame"] for f in frames], ["1", "3"])
         self.assertEqual([float(f["time_ps"]) for f in frames], [105, 115])
@@ -94,11 +94,11 @@ class TestCoordinateExport(unittest.TestCase):
     def test_user_fields(self):
         """Keep all four values aligned with atom rows across strided frames."""
         self.export("all", "-first", "1", "-stride", "2")
-        meta = json.loads((self.out / "metadata.json").read_text())
+        meta = json.loads((self.out / "coordinate_export.json").read_text())
         self.assertEqual(meta["format_version"], 2)
         self.assertEqual(meta["user_fields"], ["user", "user2", "user3", "user4"])
         self.assertEqual(meta["user_shape"], [2, 2, 4])
-        values = np.fromfile(self.out / "user.bin", dtype=meta["dtype"])
+        values = np.fromfile(self.out / "user_fields.bin", dtype=meta["dtype"])
         np.testing.assert_array_equal(
             values.reshape(meta["user_shape"]),
             [[[1, -2.5, 0, 4], [5, 6, 7, 11]], [[3, -2.5, 0, 4], [5, 6, 7, 13]]],
@@ -118,5 +118,5 @@ class TestCoordinateExport(unittest.TestCase):
         self.export("all")
         with self.assertRaises(subprocess.CalledProcessError):
             self.export("all", "-dt", "4")
-        with (self.out / "frames.csv").open() as stream:
+        with (self.out / "frame_properties.csv").open() as stream:
             self.assertEqual([r["time_ps"] for r in csv.DictReader(stream)], [""] * 4)
