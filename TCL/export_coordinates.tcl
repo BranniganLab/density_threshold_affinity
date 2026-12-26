@@ -84,20 +84,32 @@ proc exportCoordinates {molid selection directory args} {
         foreach path [lindex [molinfo $molid get filename] 0] {
             lappend paths [jsonString $path]
         }
-        puts $out(metadata.json) [format {{
-  "format_version": 1,
-  "dta_version": %s,
-  "source_files": [%s],
-  "selection": %s,
-  "preparation": %s,
-  "first": %d, "last": %d, "stride": %d,
-  "n_atoms": %d, "n_frames": %d,
-  "dtype": "<f4", "shape": [%d, %d, 3],
-  "order": "C", "axes": "xyz",
-  "length_unit": "angstrom", "angle_unit": "degree", "time_unit": "ps"
-}} [jsonString $version] [join $paths ", "] [jsonString $selection] \
-            [jsonString $opt(-preparation)] $opt(-first) $opt(-last) $opt(-stride) \
-            $count $frames $frames $count]
+        set metadata [dict create \
+            format_version 1 \
+            dta_version [jsonString $version] \
+            source_files [format {[%s]} [join $paths ", "]] \
+            selection [jsonString $selection] \
+            preparation [jsonString $opt(-preparation)] \
+            first [format %d $opt(-first)] \
+            last [format %d $opt(-last)] \
+            stride [format %d $opt(-stride)] \
+            n_atoms $count \
+            n_frames $frames \
+            dtype [jsonString "<f4"] \
+            shape [format {[%d, %d, 3]} $frames $count] \
+            order [jsonString "C"] \
+            axes [jsonString "xyz"] \
+            length_unit [jsonString "angstrom"] \
+            angle_unit [jsonString "degree"] \
+            time_unit [jsonString "ps"]]
+
+        set fields {}
+        dict for {key value} $metadata {
+            lappend fields "  [jsonString $key]: $value"
+        }
+        set body [join $fields ",\n"]
+        puts $out(metadata.json) "{\n$body\n}"
+
         foreach ch $channels {close $ch}
         file rename $tmp $directory
     } message options]
