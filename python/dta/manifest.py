@@ -6,20 +6,22 @@ import json
 from collections.abc import Iterable, Iterator
 from pathlib import Path
 
-from .simulation_records import ReplicaSet, SimulationRecord
+from .simulation_records import SimulationRecord
 
 
 class SimulationManifest:
-    """Keep an ordered inventory of simulations and explicit replica groups.
+    """Keep a cumulative inventory of simulations across searches.
 
     Parameters
     ----------
     records : iterable of SimulationRecord
         Simulations to register. Labels may repeat. The complete set of
         file paths identifies a duplicate, just as in ReplicaSet.
-    replica_sets : iterable of ReplicaSet
-        Groups referencing the supplied records. Groups may overlap and
-        records may stand alone.
+
+    Notes
+    -----
+    Use extend() for overlapping search results. Existing records retain
+    their annotations. Define replica sets separately from selected records.
 
     Examples
     --------
@@ -27,20 +29,15 @@ class SimulationManifest:
     >>> inventory = SimulationManifest([record])
     >>> selected = inventory.select(structure="A")
     >>> inventory.update_metadata(selected, temperature=320)
-    >>> inventory.add_replica_set(ReplicaSet("ELIC A", selected))
+    >>> inventory.extend([record, SimulationRecord("rep2", "b")])
+    >>> len(inventory)
+    2
     """
 
-    def __init__(
-        self,
-        records: Iterable[SimulationRecord] = (),
-        replica_sets: Iterable[ReplicaSet] = (),
-    ) -> None:
+    def __init__(self, records: Iterable[SimulationRecord] = ()) -> None:
         self._records: dict[frozenset[Path], SimulationRecord] = {}
-        self._replica_sets: list[ReplicaSet] = []
         for record in records:
             self.add(record)
-        for group in replica_sets:
-            self.add_replica_set(group)
 
     def __iter__(self) -> Iterator[SimulationRecord]:
         return iter(self._records.values())
@@ -53,11 +50,6 @@ class SimulationManifest:
         """Return the registered records in insertion order."""
         return tuple(self)
 
-    @property
-    def replica_sets(self) -> tuple[ReplicaSet, ...]:
-        """Return the explicitly registered groups in insertion order."""
-        return tuple(self._replica_sets)
-
     def add(self, record: SimulationRecord) -> None:
         """Register a simulation once, regardless of file order or label."""
         if not isinstance(record, SimulationRecord):
@@ -68,27 +60,21 @@ class SimulationManifest:
         self._records[key] = record
 
     def remove(self, record: SimulationRecord) -> None:
-        """Forget an ungrouped record without touching its files."""
+        """Forget a record without changing its files or external groups."""
         if record not in self:
             raise ValueError("Record is outside the manifest.")
-        for group in self._replica_sets:
-            if record in group:
-                raise ValueError(f"Remove the record from {group.name!r} first.")
         del self._records[frozenset(record.files)]
 
-    def add_replica_set(self, group: ReplicaSet) -> None:
-        """Register a group of existing records, retaining shared references."""
-        if not isinstance(group, ReplicaSet):
-            raise TypeError("Expected a ReplicaSet.")
-        if group in self._replica_sets:
-            raise ValueError("Replica set is already registered.")
-        if not set(group).issubset(self):
-            raise ValueError(f"{group.name!r} contains records outside the manifest.")
-        self._replica_sets.append(group)
+    def extend(self, records: Iterable[SimulationRecord]) -> None:
+        """Append unseen simulations from a search in the order encountered.
 
-    def remove_replica_set(self, group: ReplicaSet) -> None:
-        """Unregister a group while retaining its simulations."""
-        self._replica_sets.remove(group)
+        Unlike add(), skip duplicates within or across searches. Keep the
+        first record and its annotations even if a later label differs.
+        """
+        for record in records:
+            if not isinstance(record, SimulationRecord):
+                raise TypeError("Expected a SimulationRecord.")
+            self._records.setdefault(frozenset(record.files), record)
 
     @property
     def metadata_fields(self) -> set[str]:
@@ -134,23 +120,11 @@ class SimulationManifest:
 
         Contents and metadata must use JSON values with string object keys.
         Files beneath the manifest directory use relative paths. Other paths
-        remain absolute. Group members refer to positions in the record list.
+        remain absolute. Only simulation records are persisted.
         """
         target = Path(path).resolve()
         if any(target in record.files for record in self):
             raise ValueError("Cannot overwrite a simulation file with a manifest.")
-        positions = {record: i for i, record in enumerate(self)}
-        groups = []
-        for group in self._replica_sets:
-            # A caller may have edited a shared group after registration.
-            if any(member not in positions for member in group):
-                raise ValueError(
-                    f"{group.name!r} contains records outside the manifest."
-                )
-            groups.append(
-                {"name": group.name, "members": [positions[r] for r in group]}
-            )
-
         records = []
         for record in self:
             files = [
@@ -169,7 +143,7 @@ class SimulationManifest:
                     "metadata": record.metadata,
                 }
             )
-        data = {"version": 1, "records": records, "replica_sets": groups}
+        data = {"version": 1, "records": records}
         encoded = json.dumps(data, indent=2, allow_nan=False)
         if json.loads(encoded) != data:
             raise ValueError(
@@ -179,16 +153,19 @@ class SimulationManifest:
 
     @classmethod
     def load(cls, path: str | Path) -> SimulationManifest:
-        """Restore one shared record per simulation, resolving paths at the manifest."""
+        """Restore the inventory, resolving relative paths at the manifest."""
         source = Path(path).resolve()
         data = json.loads(source.read_text(encoding="utf-8"))
         if not isinstance(data, dict) or data.get("version") != 1:
             raise ValueError("Unsupported manifest version.")
         try:
-            if not isinstance(data["records"], list) or not isinstance(
-                data["replica_sets"], list
-            ):
-                raise ValueError("Expected lists of records and replica sets.")
+            if data.get("replica_sets"):
+                raise ValueError(
+                    "This draft manifest contains replica groups. "
+                    "Preserve them separately before importing records."
+                )
+            if not isinstance(data["records"], list):
+                raise ValueError("Expected a list of records.")
             records = []
             for item in data["records"]:
                 files = item["files"]
@@ -208,16 +185,6 @@ class SimulationManifest:
                         metadata=item["metadata"],
                     )
                 )
-            manifest = cls(records)
-            for group in data["replica_sets"]:
-                members = group["members"]
-                if not isinstance(members, list) or any(
-                    type(i) is not int or not 0 <= i < len(records) for i in members
-                ):
-                    raise ValueError("Invalid replica member index.")
-                manifest.add_replica_set(
-                    ReplicaSet(group["name"], [records[i] for i in members])
-                )
+            return cls(records)
         except (KeyError, TypeError) as exc:
             raise ValueError(f"Invalid manifest structure: {exc}") from exc
-        return manifest

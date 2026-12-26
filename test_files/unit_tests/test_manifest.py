@@ -39,7 +39,6 @@ def test_filter_and_edit(inventory):
     assert "temperature" in inventory.metadata_fields
     assert inventory.select(temperature=320, structure="C") == (c,)
     assert "temperature" not in b.metadata
-    assert not inventory.replica_sets
 
 
 def test_duplicate_inventory_entry(inventory):
@@ -53,93 +52,81 @@ def test_duplicate_inventory_entry(inventory):
     assert len(inventory) == 3
 
 
-def test_membership(inventory):
-    """Removing a group preserves its records and other memberships."""
-    a, b, _ = inventory.records
-    first = ReplicaSet("first", [a, b])
-    second = ReplicaSet("second", [a])
-    inventory.add_replica_set(first)
-    inventory.add_replica_set(second)
-    with pytest.raises(ValueError, match="already"):
-        inventory.add_replica_set(first)
-    inventory.remove_replica_set(first)
-    with pytest.raises(ValueError, match="second"):
-        inventory.remove(a)
-    inventory.remove(b)
-    assert a in inventory and b not in inventory
-    assert inventory.replica_sets == (second,)
+def test_cumulative_searches(inventory, tmp_path):
+    """Retain annotations and record identity when searches overlap."""
+    a, b, c = inventory.records
+    alias = SimulationRecord("renamed", reversed(a.files), metadata={"seed": 99})
+    extra = SimulationRecord("rep", [tmp_path / "topology", tmp_path / "D"])
+    inventory.extend(iter([alias, extra, extra]))
+    inventory.extend([a, extra])
+    assert inventory.records == (a, b, c, extra)
+    assert a.metadata["seed"] == 0
+    with pytest.raises(TypeError):
+        inventory.extend(["invalid"])
 
 
 def test_unregistered_record(inventory, tmp_path):
-    """Reject dangling references before bulk editing or saving."""
+    """Validate the entire selection before applying any edits."""
     a = inventory.records[0]
     outside = SimulationRecord("outside", tmp_path / "extra")
     with pytest.raises(ValueError, match="outside"):
         inventory.update_metadata([a, outside], new=1)
     assert "new" not in a.metadata
-    group = ReplicaSet("A", [outside])
-    with pytest.raises(ValueError, match="outside"):
-        inventory.add_replica_set(group)
-    inventory.add(outside)
-    inventory.add_replica_set(group)
-    group.add(SimulationRecord("unregistered", tmp_path / "other"))
-    with pytest.raises(ValueError, match="outside"):
-        inventory.save(tmp_path / "invalid.json")
 
 
-def test_elic_round_trip(tmp_path):
-    """Restore three groups of four replicas without pooling structures."""
-    records = [
-        SimulationRecord(
-            f"rep{i}", tmp_path / structure / str(i), metadata={"structure": structure}
-        )
-        for structure in "ABC"
-        for i in range(4)
-    ]
-    inventory = SimulationManifest(records)
+def test_elic_groups_are_external(tmp_path):
+    """Build study groups from twelve records accumulated across directories."""
+    inventory = SimulationManifest()
     for structure in "ABC":
-        inventory.add_replica_set(
-            ReplicaSet(structure, inventory.select(structure=structure))
+        inventory.extend(
+            SimulationRecord(
+                f"rep{i}", tmp_path / structure / str(i),
+                metadata={"structure": structure},
+            )
+            for i in range(4)
         )
+    groups = [ReplicaSet(s, inventory.select(structure=s)) for s in "ABC"]
     path = tmp_path / "elic.json"
     inventory.save(path)
+    assert set(json.loads(path.read_text())) == {"version", "records"}
     restored = SimulationManifest.load(path)
     assert len(restored) == 12
-    assert [g.name for g in restored.replica_sets] == list("ABC")
-    for group in restored.replica_sets:
+    for group in groups:
         assert len(group) == 4
-        assert group.replicas == restored.select(structure=group.name)
+        assert [r.files for r in restored.select(structure=group.name)] == [
+            r.files for r in group
+        ]
+
+    first = inventory.records[0]
+    inventory.remove(first)
+    assert first not in inventory
+    assert first in groups[0]
 
 
 def test_portable_inventory(inventory, tmp_path, monkeypatch):
-    """Relocate a manifest and retain order, shared identity and standalone records."""
-    a, b, c = inventory.records
-    inventory.add_replica_set(ReplicaSet("pair", [b, a]))
-    inventory.add_replica_set(ReplicaSet("subset", [a]))
+    """Relocate the manifest, then resume searching without losing edits."""
+    inventory.update_metadata(inventory, temperature=320)
     inventory.save(tmp_path / "data.json")
     moved = tmp_path / "moved"
     moved.mkdir()
     path = (tmp_path / "data.json").rename(moved / "data.json")
     monkeypatch.chdir(tmp_path.parent)
     restored = SimulationManifest.load(path)
-    first, second, third = restored.records
-    assert first.files == (moved / "topology", moved / "A")
-    assert third.metadata == c.metadata and third.contents == c.contents
-    pair, subset = restored.replica_sets
-    assert pair.replicas == (second, first)
-    subset.update_metadata(temperature=320)
-    assert pair.replicas[1].metadata["temperature"] == 320
+    restored.extend([SimulationRecord("alias", [moved / "A", moved / "topology"])])
+    assert len(restored) == 3
+    assert restored.records[0].files == (moved / "topology", moved / "A")
+    for original, record in zip(inventory, restored):
+        assert record.metadata == original.metadata
+        assert record.contents == original.contents
 
 
-@pytest.mark.parametrize("index", [-1, 3, True, "0"])
-def test_invalid_reference(inventory, tmp_path, index):
-    """Reject indices that could map a group to an unintended simulation."""
-    path = tmp_path / "bad.json"
-    inventory.save(path)
-    data = json.loads(path.read_text())
-    data["replica_sets"] = [{"name": "bad", "members": [index]}]
-    path.write_text(json.dumps(data))
-    with pytest.raises(ValueError, match="index"):
+def test_draft_groups_are_not_silently_lost(tmp_path):
+    """Warn users before importing an earlier draft with embedded groups."""
+    path = tmp_path / "draft.json"
+    path.write_text(
+        '{"version":1,"records":[],"replica_sets":[{"name":"A","members":[]}]}'
+    )
+    with pytest.raises(ValueError, match="replica groups"):
         SimulationManifest.load(path)
 
 
