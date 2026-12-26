@@ -20,9 +20,10 @@ set ::coordinateExportVersionFile [file join [file dirname [file normalize [info
 #   -dt             Picoseconds per loaded frame before striding. Omit to
 #                   leave time_ps blank in frame_properties.csv.
 #   -time0          Time of loaded frame zero in ps (default: 0).
+#   -user_fields    Export user, user2, user3 and user4 per atom (default: off).
 #   -preparation    Optional note describing how the molecule was prepared.
 # Results:
-#   Return the normalized directory path after closing all five files.
+#   Return the normalized directory path after closing all output files.
 #   On failure, discard the staged output and propagate the error.
 proc exportCoordinates {molid selection directory args} {
     set options [coordinateExportOptions $molid {*}$args]
@@ -39,20 +40,23 @@ proc exportCoordinates {molid selection directory args} {
 
         # Keep channel ownership here so partial opens can be cleaned up.
         file mkdir $tmp
-        foreach name {
-            atom_properties.csv frame_properties.csv coordinates.bin
-            user_fields.bin coordinate_export.json
-        } {
+        set files {atom_properties.csv frame_properties.csv coordinates.bin coordinate_export.json}
+        set userChannel ""
+        if {[dict get $options -user_fields]} {lappend files user_fields.bin}
+        foreach name $files {
             set out($name) [open [file join $tmp $name] w]
             lappend channels $out($name)
             fconfigure $out($name) -translation lf -encoding utf-8
         }
         fconfigure $out(coordinates.bin) -translation binary
-        fconfigure $out(user_fields.bin) -translation binary
+        if {[info exists out(user_fields.bin)]} {
+            set userChannel $out(user_fields.bin)
+            fconfigure $userChannel -translation binary
+        }
 
         writeExportAtoms $out(atom_properties.csv) $sel
         set frames [writeExportFrames $out(frame_properties.csv) $out(coordinates.bin) \
-            $out(user_fields.bin) $molid $sel $count $options]
+            $userChannel $molid $sel $count $options]
         writeExportMetadata $out(coordinate_export.json) $molid $selection $options $count $frames
 
         foreach ch $channels {close $ch}
@@ -77,11 +81,15 @@ proc exportCoordinates {molid selection directory args} {
 #   Return a dictionary of validated options keyed by their command flags.
 proc coordinateExportOptions {molid args} {
     set n [molinfo $molid get numframes]
-    array set opt [list -first 0 -last [expr {$n - 1}] -stride 1 -time0 0 -dt {} -preparation {}]
+    array set opt [list -first 0 -last [expr {$n - 1}] -stride 1 -time0 0 -dt {} \
+        -preparation {} -user_fields 0]
     if {[llength $args] % 2} {error "Expected option/value pairs"}
     foreach {key value} $args {
         if {![info exists opt($key)]} {error "Unknown option $key"}
         set opt($key) $value
+    }
+    if {![string is boolean -strict $opt(-user_fields)]} {
+        error "Expected a boolean for -user_fields"
     }
     foreach key {-first -last -stride} {
         if {![string is integer -strict $opt($key)]} {error "Expected integer for $key"}
@@ -118,7 +126,7 @@ proc writeExportAtoms {channel sel} {
 # Arguments:
 #   frameChannel   Open text channel for frame indices, times and cell data.
 #   xyzChannel     Open binary channel for little-endian float32 XYZ triplets.
-#   userChannel    Binary channel for user through user4, in XYZ atom order.
+#   userChannel    Binary channel for user through user4, or empty to skip.
 #   molid          VMD molecule ID supplying the periodic cell.
 #   sel            Fixed VMD atom selection command advanced by this procedure.
 #   count          Expected number of atoms per frame.
@@ -136,9 +144,11 @@ proc writeExportFrames {frameChannel xyzChannel userChannel molid sel count opti
         set xyz [concat {*}[$sel get {x y z}]]
         if {[llength $xyz] != 3 * $count} {error "Invalid coordinates at frame $f"}
         puts -nonewline $xyzChannel [binary format r* $xyz]
-        set values [concat {*}[$sel get {user user2 user3 user4}]]
-        if {[llength $values] != 4 * $count} {error "Invalid user fields at frame $f"}
-        puts -nonewline $userChannel [binary format r* $values]
+        if {$userChannel ne ""} {
+            set values [concat {*}[$sel get {user user2 user3 user4}]]
+            if {[llength $values] != 4 * $count} {error "Invalid user fields at frame $f"}
+            puts -nonewline $userChannel [binary format r* $values]
+        }
 
         set cell [molinfo $molid get {a b c alpha beta gamma} frame $f]
         if {$opt(-dt) ne ""} {set time [expr {$opt(-time0) + $f * double($opt(-dt))}]}
@@ -186,13 +196,16 @@ proc writeExportMetadata {channel molid selection options count frames} {
         n_frames $frames \
         dtype [jsonString "<f4"] \
         shape [format {[%d, %d, 3]} $frames $count] \
-        user_fields {["user", "user2", "user3", "user4"]} \
-        user_shape [format {[%d, %d, 4]} $frames $count] \
         order [jsonString "C"] \
         axes [jsonString "xyz"] \
         length_unit [jsonString "angstrom"] \
         angle_unit [jsonString "degree"] \
         time_unit [jsonString "ps"]]
+
+    if {$opt(-user_fields)} {
+        dict set metadata user_fields {["user", "user2", "user3", "user4"]}
+        dict set metadata user_shape [format {[%d, %d, 4]} $frames $count]
+    }
 
     set fields {}
     dict for {key value} $metadata {

@@ -91,9 +91,20 @@ class TestCoordinateExport(unittest.TestCase):
         np.testing.assert_array_equal(data, [[[1, -2.5, 3], [4, 5, 6]],
                                              [[3, -2.5, 3], [4, 5, 6]]])
 
+    def test_skip_user_fields(self):
+        """Skip even incomplete user data by default and when explicitly off."""
+        for args in [(), ("-user_fields", "off")]:
+            with self.subTest(args=args):
+                self.export("short", *args)
+                self.assertFalse((self.out / "user_fields.bin").exists())
+                meta = json.loads((self.out / "coordinate_export.json").read_text())
+                self.assertNotIn("user_fields", meta)
+                self.assertNotIn("user_shape", meta)
+                shutil.rmtree(self.out)
+
     def test_user_fields(self):
         """Keep all four values aligned with atom rows across strided frames."""
-        self.export("all", "-first", "1", "-stride", "2")
+        self.export("all", "-first", "1", "-stride", "2", "-user_fields", "on")
         meta = json.loads((self.out / "coordinate_export.json").read_text())
         self.assertEqual(meta["format_version"], 2)
         self.assertEqual(meta["user_fields"], ["user", "user2", "user3", "user4"])
@@ -107,7 +118,8 @@ class TestCoordinateExport(unittest.TestCase):
     def test_failures(self):
         """Reject invalid inputs and clean up a failure midway through writing."""
         for args in [("none",), ("all", "-stride", "0"), ("all", "-last", "4"),
-                     ("fail",), ("short",)]:
+                     ("fail",), ("short", "-user_fields", "on"),
+                     ("all", "-user_fields", "invalid")]:
             with self.subTest(args=args):
                 with self.assertRaises(subprocess.CalledProcessError):
                     self.export(*args)

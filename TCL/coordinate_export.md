@@ -47,7 +47,14 @@ leave time blank. For equally spaced frames, time in ps is
 `time0 + frame * dt`, with dt measured between consecutive loaded frames
 before export striding. The default time0 is zero.
 
-## Read the five files
+## Optional user fields
+
+Add `-user_fields on` to the export command to include all four per-atom
+VMD user fields for every exported frame. By default the exporter skips
+reading them, writes four files, and omits `user_fields` and `user_shape`
+from `coordinate_export.json`.
+
+## Read the export
 
 ```python
 import json
@@ -61,9 +68,10 @@ atoms = pd.read_csv(root / "atom_properties.csv", keep_default_na=False)
 frames = pd.read_csv(root / "frame_properties.csv")
 xyz = np.memmap(root / "coordinates.bin", mode="r", dtype=meta["dtype"],
                 shape=tuple(meta["shape"]))
-user = np.memmap(root / "user_fields.bin", mode="r", dtype=meta["dtype"],
-                 shape=tuple(meta["user_shape"]))
-print(dict(zip(meta["user_fields"], user[0, 0])))
+if "user_fields" in meta:
+    user = np.memmap(root / "user_fields.bin", mode="r", dtype=meta["dtype"],
+                     shape=tuple(meta["user_shape"]))
+    print(dict(zip(meta["user_fields"], user[0, 0])))
 print(frames.iloc[0].frame, atoms.iloc[0]["index"], xyz[0, 0])
 ```
 
@@ -75,7 +83,7 @@ print(frames.iloc[0].frame, atoms.iloc[0]["index"], xyz[0, 0])
 - `coordinates.bin` stores headerless little-endian float32 values in Å.
   Each XYZ triplet corresponds to one atom row, with all atoms of each
   frame contiguous. Array indices are CSV row positions, starting at zero.
-- `user_fields.bin` stores the selected atoms' VMD user values for every exported
+- `user_fields.bin` (optional) stores the selected atoms' VMD user values for every exported
   frame in the same little-endian float32 format and row order as XYZ.
   The shape is (frames, atoms, 4). The last axis follows `user_fields` in
   coordinate_export.json (user, user2, user3, user4). Assign values in VMD before
