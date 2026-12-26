@@ -1,6 +1,6 @@
 # Export prepared coordinates from VMD
 
-Use this optional command to reuse one replica in Python without MDAnalysis.
+Export coordinates and metadata for one replica from VMD for analysis in Python.
 The existing polarDensityBin workflow continues to use its own files.
 
 Load the molecule and trajectory in VMD, prepare coordinates and assign any
