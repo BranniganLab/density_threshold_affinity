@@ -54,7 +54,22 @@ VMD user fields for every exported frame. By default the exporter skips
 reading them, writes four files, and omits `user_fields` and `user_shape`
 from `coordinate_export.json`.
 
+If every exported user value is zero, VMD prints a warning after saving.
+The file still contains four float32 values per selected atom per exported frame.
+
+## Check the export
+
+Before writing, the console reports selected atoms, frame count, stride,
+user-field status and estimated binary storage in decimal GB. The estimate
+excludes CSV and JSON. Before publishing the directory, the exporter checks
+the atom and frame row counts, exact binary sizes and nonempty metadata.
+On success it reports the frame count and destination.
+
 ## Read the export
+
+Open `coordinate_export.json` first. The `format` identifier is
+`coordinate_export`. The `files` object maps each data role to a path
+relative to the bundle directory. It includes `user_fields` only when enabled.
 
 ```python
 import json
@@ -64,12 +79,13 @@ import pandas as pd
 
 root = Path("replica_01")
 meta = json.loads((root / "coordinate_export.json").read_text(encoding="utf-8"))
-atoms = pd.read_csv(root / "atom_properties.csv", keep_default_na=False)
-frames = pd.read_csv(root / "frame_properties.csv")
-xyz = np.memmap(root / "coordinates.bin", mode="r", dtype=meta["dtype"],
+files = meta["files"]
+atoms = pd.read_csv(root / files["atom_properties"], keep_default_na=False)
+frames = pd.read_csv(root / files["frame_properties"])
+xyz = np.memmap(root / files["coordinates"], mode="r", dtype=meta["dtype"],
                 shape=tuple(meta["shape"]))
-if "user_fields" in meta:
-    user = np.memmap(root / "user_fields.bin", mode="r", dtype=meta["dtype"],
+if "user_fields" in files:
+    user = np.memmap(root / files["user_fields"], mode="r", dtype=meta["dtype"],
                      shape=tuple(meta["user_shape"]))
     print(dict(zip(meta["user_fields"], user[0, 0])))
 print(frames.iloc[0].frame, atoms.iloc[0]["index"], xyz[0, 0])

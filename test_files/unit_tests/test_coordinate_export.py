@@ -37,9 +37,13 @@ proc mock {op args} {
                 return [list [list $::frame -2.5 3] {4 5 6}]
             }
             if {[lindex $args 0] eq "user user2 user3 user4"} {
+                if {$::selection eq "zero" || ($::selection eq "late" && $::frame < 3)} {
+                    return {{0 -0.0 0.0 0} {0 0 0 0}}
+                }
                 if {$::selection eq "short" && $::frame == 2} {return {{1 2 3 4}}}
                 return [list [list $::frame -2.5 0 4] [list 5 6 7 [expr {10 + $::frame}]]]
             }
+            if {$::selection eq "shortAtoms"} {return {}}
             return {{2 9 11 8 PC PO4 {} MEM 72 0} {7 9 12 9 PC BB B {A,"B} 72 1}}
         }
         delete {unset ::selection}
@@ -69,9 +73,20 @@ class TestCoordinateExport(unittest.TestCase):
     def test_readback(self):
         """Check original frame indices, atom ordering, quoting and XYZ layout."""
         note = 'aligned "A"\nwrapped'
-        self.export("all", "-first", "1", "-stride", "2", "-dt", "5",
+        result = self.export("all", "-first", "1", "-stride", "2", "-dt", "5",
                     "-time0", "100", "-preparation", note)
         meta = json.loads((self.out / "coordinate_export.json").read_text())
+        self.assertEqual(meta["format"], "coordinate_export")
+        self.assertEqual(meta["files"], {
+            "atom_properties": "atom_properties.csv",
+            "frame_properties": "frame_properties.csv",
+            "coordinates": "coordinates.bin",
+        })
+        self.assertIn("Selected frames: 2", result.stdout)
+        self.assertIn("User fields: disabled", result.stdout)
+        self.assertIn("(48 bytes)", result.stdout)
+        self.assertIn(str(self.out.resolve()), result.stdout)
+        self.assertNotIn("WARNING", result.stderr)
         self.assertEqual(meta["preparation"], note)
         self.assertEqual(meta["source_files"], ["a b.psf", "data.dcd"])
         self.assertEqual(meta["dtype"], "<f4")
@@ -115,9 +130,51 @@ class TestCoordinateExport(unittest.TestCase):
             [[[1, -2.5, 0, 4], [5, 6, 7, 11]], [[3, -2.5, 0, 4], [5, 6, 7, 13]]],
         )
 
+    def test_zero_user_fields(self):
+        """Warn once after a successful export and retain all dense zero values."""
+        result = self.export("zero", "-user_fields", "on")
+        meta = json.loads((self.out / "coordinate_export.json").read_text())
+        self.assertEqual(meta["files"]["user_fields"], "user_fields.bin")
+        data = np.fromfile(self.out / meta["files"]["user_fields"], dtype="<f4")
+        np.testing.assert_array_equal(data, np.zeros(32))
+        self.assertEqual(result.stderr.count("WARNING"), 1)
+        self.assertIn("zero", result.stderr)
+        self.assertIn("(96 bytes)", result.stdout)
+        self.assertIn("(128 bytes)", result.stdout)
+        self.assertIn("(224 bytes)", result.stdout)
+
+    def test_late_user_values(self):
+        """A nonzero value on the last exported frame suppresses the warning."""
+        result = self.export("late", "-user_fields", "on")
+        self.assertNotIn("WARNING", result.stderr)
+
+    def test_staged_validation(self):
+        """Simulate truncated output just before validation and verify cleanup."""
+        for name in ("coordinates.bin", "user_fields.bin", "coordinate_export.json",
+                     "frame_count"):
+            with self.subTest(name=name):
+                hook = r"""
+rename validateCoordinateExport checkOriginal
+proc validateCoordinateExport {directory plan atoms frames} {
+    set name [lindex $::argv 1]
+    if {$name eq "frame_count"} {
+        incr frames -1
+    } else {
+        close [open [file join $directory $name] w]
+    }
+    checkOriginal $directory $plan $atoms $frames
+}
+"""
+                self.script.write_text(STUB.replace("exportCoordinates 7", hook + "exportCoordinates 7"))
+                with self.assertRaises(subprocess.CalledProcessError) as error:
+                    self.export(name, "-user_fields", "on")
+                expected = "frame row count" if name == "frame_count" else name
+                self.assertIn(expected, error.exception.stderr)
+                self.assertFalse(list(self.root.glob("replica*")))
+
     def test_failures(self):
         """Reject invalid inputs and clean up a failure midway through writing."""
-        for args in [("none",), ("all", "-stride", "0"), ("all", "-last", "4"),
+        for args in [("none",), ("shortAtoms",), ("all", "-stride", "0"), ("all", "-last", "4"),
                      ("fail",), ("short", "-user_fields", "on"),
                      ("all", "-user_fields", "invalid")]:
             with self.subTest(args=args):
