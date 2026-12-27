@@ -40,7 +40,10 @@ proc exportCoordinates {molid selection directory args} {
 
         set files [dict create atom_properties atom_properties.csv \
             frame_properties frame_properties.csv coordinates coordinates.bin]
-        set fields [detectPopulatedUserFields $sel $options]
+        set fields {}
+        if {[dict get $options -user_fields]} {
+            set fields [detectPopulatedUserFields $sel $options]
+        }
         if {[llength $fields]} {dict set files user_fields user_fields.bin}
         dict set options fields $fields
 
@@ -122,11 +125,10 @@ proc validateExportArguments {molid args} {
 #   sel       Fixed VMD selection at the first exported frame.
 #   options   Dictionary returned by validateExportArguments.
 # Results:
-#   Return populated names in VMD order, or an empty list when disabled.
+#   Return populated names in VMD order, or an empty list if all values are zero.
 #   Restore the selection to the first frame for the static atom table.
 proc detectPopulatedUserFields {sel options} {
     array set opt $options
-    if {!$opt(-user_fields)} {return {}}
 
     set fields {user user2 user3 user4}
     set active {}
