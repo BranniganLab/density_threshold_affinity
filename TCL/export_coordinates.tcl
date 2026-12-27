@@ -26,7 +26,7 @@ set ::coordinateExportVersionFile [file join [file dirname [file normalize [info
 #   Return the normalized directory path after closing all output files.
 #   On failure, discard the staged output and propagate the error.
 proc exportCoordinates {molid selection directory args} {
-    set options [coordinateExportOptions $molid {*}$args]
+    set options [validateExportArguments $molid {*}$args]
     if {[file exists $directory]} {error "Output already exists: $directory"}
     set directory [file normalize $directory]
     set tmp "$directory.partial.[pid]"
@@ -75,7 +75,7 @@ proc exportCoordinates {molid selection directory args} {
     return $directory
 }
 
-# coordinateExportOptions
+# validateExportArguments
 #
 # Apply defaults and validate frame bounds and timing before opening files.
 # Arguments:
@@ -83,7 +83,7 @@ proc exportCoordinates {molid selection directory args} {
 #   args    Option/value pairs documented by exportCoordinates.
 # Results:
 #   Return a dictionary of validated options keyed by their command flags.
-proc coordinateExportOptions {molid args} {
+proc validateExportArguments {molid args} {
     set n [molinfo $molid get numframes]
     array set opt [list -first 0 -last [expr {$n - 1}] -stride 1 -time0 0 -dt {} \
         -preparation {} -user_fields 0]
@@ -194,7 +194,7 @@ proc writeExportAtoms {channel sel} {
 #   molid          VMD molecule ID supplying the periodic cell.
 #   sel            Fixed VMD atom selection command advanced by this procedure.
 #   count          Expected number of atoms per frame.
-#   options        Dictionary returned by coordinateExportOptions.
+#   options        Dictionary returned by validateExportArguments.
 # Results:
 #   Return the frame count and a flag that is true only if user fields
 #   were requested and all exported values were zero.
@@ -233,7 +233,7 @@ proc writeExportFrames {frameChannel xyzChannel userChannel molid sel count opti
 #   channel     Open text channel for coordinate_export.json.
 #   molid       VMD molecule ID supplying the source filenames.
 #   selection   Original VMD selection text.
-#   options     Dictionary returned by coordinateExportOptions.
+#   options     Dictionary returned by validateExportArguments.
 #   plan        Expected dimensions and filenames from coordinateExportPlan.
 # Results:
 #   Write one JSON object and leave the channel open.
