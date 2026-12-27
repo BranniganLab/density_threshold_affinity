@@ -36,12 +36,24 @@ proc mock {op args} {
                 if {$::selection eq "fail" && $::frame == 2} {error "Missing frame"}
                 return [list [list $::frame -2.5 3] {4 5 6}]
             }
-            if {[lindex $args 0] eq "user user2 user3 user4"} {
+            set fields [lindex $args 0]
+            if {[lindex $fields 0] in {user user2 user3 user4}} {
+                set rows [list [list $::frame -2.5 0 4] [list 5 6 7 [expr {10 + $::frame}]]]
                 if {$::selection eq "zero" || ($::selection eq "late" && $::frame < 3)} {
-                    return {{0 -0.0 0.0 0} {0 0 0 0}}
+                    set rows {{0 -0.0 0.0 0} {0 0 0 0}}
+                } elseif {$::selection eq "subset"} {
+                    set rows [list {0 0 0 0} [list 0 [expr {$::frame == 3 ? -2.5 : 0}] 0 [expr {$::frame == 0}]]]
                 }
                 if {$::selection eq "short" && $::frame == 2} {return {{1 2 3 4}}}
-                return [list [list $::frame -2.5 0 4] [list 5 6 7 [expr {10 + $::frame}]]]
+                set result {}
+                foreach row $rows {
+                    set selected {}
+                    foreach field $fields {
+                        lappend selected [lindex $row [lsearch -exact {user user2 user3 user4} $field]]
+                    }
+                    lappend result $selected
+                }
+                return $result
             }
             if {$::selection eq "shortAtoms"} {return {}}
             return {{2 9 11 8 PC PO4 {} MEM 72 0} {7 9 12 9 PC BB B {A,"B} 72 1}}
@@ -131,17 +143,39 @@ class TestCoordinateExport(unittest.TestCase):
         )
 
     def test_zero_user_fields(self):
-        """Warn once after a successful export and retain all dense zero values."""
+        """Warn and omit the binary and its metadata when no field has data."""
         result = self.export("zero", "-user_fields", "on")
         meta = json.loads((self.out / "coordinate_export.json").read_text())
-        self.assertEqual(meta["files"]["user_fields"], "user_fields.bin")
-        data = np.fromfile(self.out / meta["files"]["user_fields"], dtype="<f4")
-        np.testing.assert_array_equal(data, np.zeros(32))
+        self.assertNotIn("user_fields", meta["files"])
+        self.assertNotIn("user_fields", meta)
+        self.assertNotIn("user_shape", meta)
+        self.assertFalse((self.out / "user_fields.bin").exists())
         self.assertEqual(result.stderr.count("WARNING"), 1)
         self.assertIn("zero", result.stderr)
-        self.assertIn("(96 bytes)", result.stdout)
-        self.assertIn("(128 bytes)", result.stdout)
-        self.assertIn("(224 bytes)", result.stdout)
+        self.assertRegex(result.stdout, r"Total: .*\(96 bytes\)")
+
+    def test_only_user2(self):
+        """Keep a late nonzero value but ignore user4 on an excluded frame."""
+        result = self.export("subset", "-user_fields", "on", "-first", "1", "-stride", "2")
+        meta = json.loads((self.out / "coordinate_export.json").read_text())
+        self.assertEqual(meta["user_fields"], ["user2"])
+        self.assertEqual(meta["user_shape"], [2, 2, 1])
+        values = np.fromfile(self.out / "user_fields.bin", dtype="<f4")
+        np.testing.assert_array_equal(values, [0, 0, 0, -2.5])
+        self.assertIn("User fields: user2", result.stdout)
+        self.assertIn("(16 bytes)", result.stdout)
+
+    def test_nonadjacent_fields(self):
+        """Write fields in VMD order even if user4 is detected before user2."""
+        self.export("subset", "-user_fields", "on")
+        meta = json.loads((self.out / "coordinate_export.json").read_text())
+        self.assertEqual(meta["user_fields"], ["user2", "user4"])
+        self.assertEqual(meta["user_shape"], [4, 2, 2])
+        values = np.fromfile(self.out / "user_fields.bin", dtype="<f4")
+        expected = np.zeros((4, 2, 2))
+        expected[0, 1, 1] = 1
+        expected[3, 1, 0] = -2.5
+        np.testing.assert_array_equal(values.reshape(meta["user_shape"]), expected)
 
     def test_late_user_values(self):
         """A nonzero value on the last exported frame suppresses the warning."""

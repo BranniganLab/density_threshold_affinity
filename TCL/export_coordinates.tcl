@@ -20,7 +20,7 @@ set ::coordinateExportVersionFile [file join [file dirname [file normalize [info
 #   -dt             Picoseconds per loaded frame before striding. Omit to
 #                   leave time_ps blank in frame_properties.csv.
 #   -time0          Time of loaded frame zero in ps (default: 0).
-#   -user_fields    Export user, user2, user3 and user4 per atom (default: off).
+#   -user_fields    Export populated VMD user fields per atom (default: off).
 #   -preparation    Optional note describing how the molecule was prepared.
 # Results:
 #   Return the normalized directory path after closing all output files.
@@ -40,7 +40,9 @@ proc exportCoordinates {molid selection directory args} {
 
         set files [dict create atom_properties atom_properties.csv \
             frame_properties frame_properties.csv coordinates coordinates.bin]
-        if {[dict get $options -user_fields]} {dict set files user_fields user_fields.bin}
+        set fields [populatedUserFields $sel $options]
+        if {[llength $fields]} {dict set files user_fields user_fields.bin}
+        dict set options fields $fields
 
         set plan [calculateExpectedFileSizes $count $options]
         dict set plan files $files
@@ -58,8 +60,8 @@ proc exportCoordinates {molid selection directory args} {
         }
 
         set atoms [writeExportAtoms $out(atom_properties) $sel]
-        lassign [writeExportFrames $out(frame_properties) $out(coordinates) \
-            $out(user_fields) $molid $sel $count $options] frames allZero
+        set frames [writeExportFrames $out(frame_properties) $out(coordinates) \
+            $out(user_fields) $molid $sel $count $options]
         writeExportMetadata $out(metadata) $molid $selection $options $plan
 
         foreach ch $channels {close $ch}
@@ -73,8 +75,8 @@ proc exportCoordinates {molid selection directory args} {
         return -options $details $message
     }
     puts "Export complete. Saved $frames frames to $directory"
-    if {$allZero} {
-        puts stderr "WARNING: All user fields were zero across all selected atoms and exported frames."
+    if {[dict get $options -user_fields] && ![llength $fields]} {
+        puts stderr "WARNING: All user fields were zero across all selected atoms and exported frames. Skipped user_fields.bin."
     }
     return $directory
 }
@@ -112,12 +114,42 @@ proc validateExportArguments {molid args} {
     return [array get opt]
 }
 
+# populatedUserFields
+#
+# Determine a fixed field order before writing any frames. A late nonzero
+# value keeps the entire field, including zeros in earlier frames.
+# Arguments:
+#   sel       Fixed VMD selection at the first exported frame.
+#   options   Dictionary returned by validateExportArguments.
+# Results:
+#   Return populated names in VMD order, or an empty list when disabled.
+#   Restore the selection to the first frame for the static atom table.
+proc populatedUserFields {sel options} {
+    array set opt $options
+    if {!$opt(-user_fields)} {return {}}
+
+    set fields {user user2 user3 user4}
+    set active {}
+    for {set f $opt(-first)} {$f <= $opt(-last)} {incr f $opt(-stride)} {
+        $sel frame $f
+        foreach field $fields {
+            if {$field in $active} {continue}
+            if {[lsearch -exact -real -not [$sel get $field] 0] >= 0} {
+                lappend active $field
+            }
+        }
+        if {[llength $active] == 4} {break}
+    }
+    $sel frame $opt(-first)
+    return [lsort $active]
+}
+
 # calculateExpectedFileSizes
 #
 # Compute the expected row counts and binary storage before writing.
 # Arguments:
 #   count     Number of selected atoms per frame.
-#   options   Dictionary returned by validateExportArguments.
+#   options   Validated export options including populated field names.
 # Results:
 #   Return a dictionary containing the atom and frame counts and the
 #   expected byte count for each enabled binary output.
@@ -125,8 +157,9 @@ proc calculateExpectedFileSizes {count options} {
     array set opt $options
     set frames [expr {1 + ($opt(-last) - $opt(-first)) / $opt(-stride)}]
     set bytes [dict create coordinates [expr {12 * $count * $frames}]]
-    if {$opt(-user_fields)} {
-        dict set bytes user_fields [expr {16 * $count * $frames}]
+    set width [llength $opt(fields)]
+    if {$width} {
+        dict set bytes user_fields [expr {4 * $width * $count * $frames}]
     }
     return [dict create atoms $count frames $frames bytes $bytes]
 }
@@ -144,7 +177,12 @@ proc printExportSummary {plan options} {
     puts "Selected atoms: [dict get $plan atoms]"
     puts "Selected frames: [dict get $plan frames]"
     puts "Frame stride: [dict get $options -stride]"
-    puts "User fields: [expr {[dict get $options -user_fields] ? {enabled} : {disabled}}]"
+    set status disabled
+    if {[dict get $options -user_fields]} {
+        set status [join [dict get $options fields] ", "]
+        if {$status eq ""} {set status "none populated"}
+    }
+    puts "User fields: $status"
     puts "Estimated binary storage:"
     set total 0
     dict for {key size} [dict get $plan bytes] {
@@ -206,19 +244,18 @@ proc writeExportAtoms {channel sel} {
 # Arguments:
 #   frameChannel   Open text channel for frame indices, times and cell data.
 #   xyzChannel     Open binary channel for little-endian float32 XYZ triplets.
-#   userChannel    Binary channel for user through user4, or empty to skip.
+#   userChannel    Binary channel for populated fields, or empty to skip.
 #   molid          VMD molecule ID supplying the periodic cell.
 #   sel            Fixed VMD atom selection command advanced by this procedure.
 #   count          Expected number of atoms per frame.
-#   options        Dictionary returned by validateExportArguments.
+#   options        Validated export options including populated field names.
 # Results:
-#   Return the frame count and a flag that is true only if user fields
-#   were requested and all exported values were zero.
+#   Return the number of frames written.
 proc writeExportFrames {frameChannel xyzChannel userChannel molid sel count options} {
     array set opt $options
     puts $frameChannel "frame,time_ps,a,b,c,alpha,beta,gamma"
     set time ""
-    set allZero $opt(-user_fields)
+    set width [llength $opt(fields)]
     set frames 0
     for {set f $opt(-first)} {$f <= $opt(-last)} {incr f $opt(-stride)} {
         $sel frame $f
@@ -226,11 +263,8 @@ proc writeExportFrames {frameChannel xyzChannel userChannel molid sel count opti
         if {[llength $xyz] != 3 * $count} {error "Invalid coordinates at frame $f"}
         puts -nonewline $xyzChannel [binary format r* $xyz]
         if {$userChannel ne ""} {
-            set values [concat {*}[$sel get {user user2 user3 user4}]]
-            if {[llength $values] != 4 * $count} {error "Invalid user fields at frame $f"}
-            if {$allZero && [lsearch -exact -real -not $values 0] >= 0} {
-                set allZero 0
-            }
+            set values [concat {*}[$sel get $opt(fields)]]
+            if {[llength $values] != $width * $count} {error "Invalid user fields at frame $f"}
             puts -nonewline $userChannel [binary format r* $values]
         }
 
@@ -239,7 +273,7 @@ proc writeExportFrames {frameChannel xyzChannel userChannel molid sel count opti
         puts $frameChannel "$f,$time,[join $cell ,]"
         incr frames
     }
-    return [list $frames $allZero]
+    return $frames
 }
 
 # writeExportMetadata
@@ -249,7 +283,7 @@ proc writeExportFrames {frameChannel xyzChannel userChannel molid sel count opti
 #   channel     Open text channel for coordinate_export.json.
 #   molid       VMD molecule ID supplying the source filenames.
 #   selection   Original VMD selection text.
-#   options     Dictionary returned by validateExportArguments.
+#   options     Validated export options including populated field names.
 #   plan        Expected dimensions and filenames assembled by exportCoordinates.
 # Results:
 #   Write one JSON object and leave the channel open.
@@ -293,9 +327,11 @@ proc writeExportMetadata {channel molid selection options plan} {
         angle_unit [jsonString "degree"] \
         time_unit [jsonString "ps"]]
 
-    if {$opt(-user_fields)} {
-        dict set metadata user_fields {["user", "user2", "user3", "user4"]}
-        dict set metadata user_shape [format {[%d, %d, 4]} $frames $count]
+    if {[llength $opt(fields)]} {
+        set names {}
+        foreach name $opt(fields) {lappend names [jsonString $name]}
+        dict set metadata user_fields [format {[%s]} [join $names ", "]]
+        dict set metadata user_shape [format {[%d, %d, %d]} $frames $count [llength $names]]
     }
 
     puts $channel [exportJsonObject $metadata]

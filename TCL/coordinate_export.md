@@ -49,13 +49,15 @@ before export striding. The default time0 is zero.
 
 ## Optional user fields
 
-Add `-user_fields on` to the export command to include all four per-atom
-VMD user fields for every exported frame. By default the exporter skips
-reading them, writes four files, and omits `user_fields` and `user_shape`
-from `coordinate_export.json`.
+User fields are off by default. With `-user_fields on`, the exporter first
+checks the selected atoms at the requested frame indices, respecting stride.
+It keeps a field if any exported value is nonzero. Once detected, a field
+needs no further checks. Assign values in VMD before exporting.
 
-If every exported user value is zero, VMD prints a warning after saving.
-The file still contains four float32 values per selected atom per exported frame.
+Each retained field is written for every selected atom and exported frame,
+including zeros. If only `user2` contains data, the last dimension has size
+one and `user_fields` is `["user2"]`. If all values are zero, the exporter
+warns and omits the file and its metadata, just as when export is disabled.
 
 ## Check the export
 
@@ -69,7 +71,7 @@ On success it reports the frame count and destination.
 
 Open `coordinate_export.json` first. The `format` identifier is
 `coordinate_export`. The `files` object maps each data role to a path
-relative to the bundle directory. It includes `user_fields` only when enabled.
+relative to the bundle directory. It includes `user_fields` only when populated fields are saved.
 
 `csv.DictReader` returns strings. Convert numeric fields as needed.
 
@@ -108,9 +110,8 @@ print(int(frames[0]["frame"]), int(atoms[0]["index"]), xyz[0, 0])
   frame contiguous. Array indices are CSV row positions, starting at zero.
 - `user_fields.bin` (optional) stores the selected atoms' VMD user values for every exported
   frame in the same little-endian float32 format and row order as XYZ.
-  The shape is (frames, atoms, 4). The last axis follows `user_fields` in
-  coordinate_export.json (user, user2, user3, user4). Assign values in VMD before
-  exporting. The exporter reads them as supplied without assigning units.
-  This file and its metadata were added in format version 2.
+  The shape is (frames, atoms, retained fields). Read the last axis in the
+  order given by `user_fields` in `coordinate_export.json`. Each retained
+  field adds four bytes per atom per frame. Units are user-defined.
 - `coordinate_export.json` records format version, DTA version, source filenames
   reported by VMD, selection, preparation note, frame bounds, units and layout.
