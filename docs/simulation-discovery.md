@@ -23,9 +23,10 @@ is a display label, so two different runs can both be called `rep1`.
 Discovery reads version 2 `coordinate_export.json` descriptors with the
 `coordinate_export` format identifier and a relative `files` mapping.
 The frame table requires `frame,a,b,c` (loaded frame index and box lengths
-in Å). Assign times in Python.
+in Å). Box lengths must be finite numbers. Assign times in Python.
 Discovery checks the declared table columns, row counts, frame order and binary
-sizes. It reads neither binary array. The descriptor and all declared data
+sizes. Array dimensions must be integers. It reads neither binary array.
+The descriptor and all declared data
 files belong to the record. Original trajectory filenames are provenance
 and need not exist on this machine.
 
@@ -50,7 +51,9 @@ Changing a label leaves the files and replica membership untouched. Labels
 survive a manifest round trip and repeated searches. A project can separately
 group runs in a `ReplicaSet` named `3:1 PC:CL Open`.
 
-The summary uses only stored properties. For example,
+The summary uses only stored properties. `User fields: None exported` means
+that user field export was disabled or all selected values were zero.
+
 `record.contents["residue_counts"]["CL"]` counts distinct VMD `residue`
 indices represented by CL atoms, even if their `resid` values repeat.
 `record.contents["atom_names"]["CL"]` lists the unique exported atom or bead

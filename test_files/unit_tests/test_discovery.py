@@ -95,6 +95,29 @@ def test_search_order_and_scope(tmp_path):
     assert [r.name for r in results] == ["a", "z"]
 
 
+def test_staging_symlink_root(tmp_path):
+    """A search through a directory alias must skip unpublished exports."""
+    staging = tmp_path / "run.partial.123"
+    make_export(staging)
+    alias = tmp_path / "alias"
+    try:
+        alias.symlink_to(staging, target_is_directory=True)
+    except (OSError, NotImplementedError):
+        pytest.skip("Directory symlinks unavailable")
+    assert not list(discover_simulations(alias))
+
+
+@pytest.mark.parametrize("lengths", [",10,10", "10,bad,10", "10,10,nan", "inf,10,10"])
+def test_invalid_box_lengths(tmp_path, lengths):
+    """Skip invalid box lengths and continue to the next bundle."""
+    path = make_export(tmp_path / "bad")
+    frames = path.parent / "frames.csv"
+    frames.write_text(frames.read_text().replace("3,10,10,10", f"3,{lengths}"))
+    make_export(tmp_path / "good")
+    with pytest.warns(UserWarning, match="bad.*box length"):
+        assert [r.name for r in discover_simulations(tmp_path)] == ["good"]
+
+
 @pytest.mark.parametrize(
     "field,value",
     [
@@ -102,6 +125,8 @@ def test_search_order_and_scope(tmp_path):
         ("format_version", 3),
         ("n_atoms", True),
         ("shape", [2, 2, 4]),
+        ("shape", [2.0, 2, 3]),
+        ("user_shape", [2, 2, 4.0]),
         ("stride", 0),
         ("user_shape", [1, 2, 4]),
         ("dtype", ">f4"),
@@ -211,7 +236,7 @@ def test_display_label_persistence(tmp_path):
     assert group.replicas == (record,)
     assert group.name == "3:1 PC:CL Open"
     assert record.files[0] == path
-    assert "User fields: disabled" in str(record)
+    assert "User fields: None exported" in str(record)
 
     inventory.save(root / "inventory.json")
     moved = root.rename(tmp_path / "moved")

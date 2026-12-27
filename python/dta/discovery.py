@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import csv
 import json
+import math
 import os
 import re
 import warnings
@@ -30,6 +31,32 @@ def read_coordinate_export(path: str | Path) -> SimulationRecord:
     root = path.parent.resolve()
     if path.is_symlink() or not path.is_file():
         raise ValueError("Expected a regular export descriptor")
+    data, sizes = _read_export_descriptor(path)
+    paths = {}
+    for role, name in data["files"].items():
+        if not isinstance(name, str) or not name or Path(name).is_absolute():
+            raise ValueError(f"Expected a relative path for {role}")
+        member = (root / name).resolve()
+        if not member.is_relative_to(root) or not member.is_file():
+            raise ValueError(f"Missing or nonlocal {role} file: {name}")
+        if role in sizes:
+            with member.open("rb") as stream:
+                if os.fstat(stream.fileno()).st_size != sizes[role]:
+                    raise ValueError(f"Unexpected byte count for {name}")
+        paths[role] = member
+
+    counts, names = _read_export_tables(
+        paths, data["n_atoms"], data["n_frames"], data["first"], data["stride"]
+    )
+    data["directory_name"] = root.name
+    data["resnames"] = sorted(counts)
+    data["residue_counts"] = counts
+    data["atom_names"] = names
+    return SimulationRecord(root.name, [path, *paths.values()], contents=data)
+
+
+def _read_export_descriptor(path: Path) -> tuple[dict, dict[str, int]]:
+    """Validate the JSON layout and derive expected binary sizes in bytes."""
     data = json.loads(path.read_text(encoding="utf-8"))
     if not isinstance(data, dict) or data.get("format") != "coordinate_export":
         raise ValueError("Expected format 'coordinate_export'")
@@ -49,6 +76,12 @@ def read_coordinate_export(path: str | Path) -> SimulationRecord:
         raise ValueError("Frame range and stride disagree with n_frames")
     if (data.get("dtype"), data.get("order"), data.get("axes")) != ("<f4", "C", "xyz"):
         raise ValueError("Unsupported coordinate layout")
+    for key in ("shape", "user_shape"):
+        if key in data and (
+            not isinstance(data[key], list)
+            or any(type(dim) is not int for dim in data[key])
+        ):
+            raise ValueError(f"Expected integer dimensions for {key}")
     if data.get("shape") != [frames, atoms, 3]:
         raise ValueError("Coordinate shape disagrees with frame or atom count")
 
@@ -69,26 +102,7 @@ def read_coordinate_export(path: str | Path) -> SimulationRecord:
         sizes["user_fields"] = 4 * len(fields) * frames * atoms
     elif "user_fields" in data or "user_shape" in data:
         raise ValueError("User field metadata has no corresponding file")
-
-    paths = {}
-    for role, name in files.items():
-        if not isinstance(name, str) or not name or Path(name).is_absolute():
-            raise ValueError(f"Expected a relative path for {role}")
-        member = (root / name).resolve()
-        if not member.is_relative_to(root) or not member.is_file():
-            raise ValueError(f"Missing or nonlocal {role} file: {name}")
-        if role in sizes:
-            with member.open("rb") as stream:
-                if os.fstat(stream.fileno()).st_size != sizes[role]:
-                    raise ValueError(f"Unexpected byte count for {name}")
-        paths[role] = member
-
-    counts, names = _read_export_tables(paths, atoms, frames, first, stride)
-    data["directory_name"] = root.name
-    data["resnames"] = sorted(counts)
-    data["residue_counts"] = counts
-    data["atom_names"] = names
-    return SimulationRecord(root.name, [path, *paths.values()], contents=data)
+    return data, sizes
 
 
 def _read_export_tables(
@@ -116,6 +130,8 @@ def _read_export_tables(
             if role == "atom_properties":
                 residue_index = header.index("residue")
                 name_index = header.index("name")
+            else:
+                length_indices = [header.index(axis) for axis in ("a", "b", "c")]
             count = 0
             for count, row in enumerate(rows, start=1):
                 if len(row) != len(header):
@@ -127,6 +143,13 @@ def _read_export_tables(
                     names.setdefault(resname, set()).add(row[name_index])
                 elif int(row[index]) != first + (count - 1) * stride:
                     raise ValueError(f"Unexpected frame at row {count}")
+                else:
+                    try:
+                        finite = all(math.isfinite(float(row[i])) for i in length_indices)
+                    except ValueError:
+                        finite = False
+                    if not finite:
+                        raise ValueError(f"Invalid box length at frame {row[index]}")
             if count != expected:
                 raise ValueError(f"Expected {expected} rows in {role}, found {count}")
     return (
@@ -153,6 +176,12 @@ def discover_simulations(
         warnings.warn(f"Cannot scan {error}", stacklevel=2)
 
     for root in roots:
+        # os.walk follows a symlink supplied as the starting directory.
+        try:
+            root = Path(root).resolve()
+        except (OSError, RuntimeError) as error:
+            warnings.warn(f"Cannot scan {root}: {error}", stacklevel=2)
+            continue
         for folder, dirs, names in os.walk(root, onerror=report_error):
             directory = Path(folder)
             if re.search(r"\.partial\.\d+$", directory.name):

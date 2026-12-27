@@ -76,7 +76,7 @@ class SimulationRecord:
                 lines.append(f"{label}: {self.contents[key]}")
         if self.directory_name is not None:
             fields = self.contents.get("user_fields", [])
-            lines.append("User fields: " + (", ".join(fields) or "disabled"))
+            lines.append("User fields: " + (", ".join(fields) or "None exported"))
 
         counts = self.contents.get("residue_counts", {})
         if counts and "atom_names" in self.contents:
