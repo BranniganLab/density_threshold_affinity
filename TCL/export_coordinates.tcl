@@ -110,9 +110,13 @@ proc validateExportArguments {molid args} {
 
 # coordinateExportPlan
 #
-# Compute the expected layout from the selection size and validated options.
-# Return relative filenames, row counts and binary sizes in bytes. Each
-# coordinate triplet uses 12 bytes and each four-field user record uses 16.
+# Compute the expected layout before opening any output files.
+# Arguments:
+#   count     Number of selected atoms per frame.
+#   options   Dictionary returned by validateExportArguments.
+# Results:
+#   Return a dictionary containing the atom and frame counts, relative
+#   data filenames and expected byte count for each binary file.
 proc coordinateExportPlan {count options} {
     array set opt $options
     set frames [expr {1 + ($opt(-last) - $opt(-first)) / $opt(-stride)}]
@@ -128,8 +132,13 @@ proc coordinateExportPlan {count options} {
 
 # printExportSummary
 #
-# Report the selected frame range's size and estimated binary storage
-# before writing. Decimal GB excludes the CSV tables and metadata.
+# Summarize the export before writing begins.
+# Arguments:
+#   plan      Dictionary returned by coordinateExportPlan.
+#   options   Validated options used to build the plan.
+# Results:
+#   Print atom and frame counts, stride, user field status and estimated
+#   binary storage to the console. The estimate excludes CSV and JSON files.
 proc printExportSummary {plan options} {
     puts "Selected atoms: [dict get $plan atoms]"
     puts "Selected frames: [dict get $plan frames]"
@@ -147,9 +156,15 @@ proc printExportSummary {plan options} {
 
 # validateCoordinateExport
 #
-# Check the closed staging directory against the export plan. The writers
-# count CSV records excluding headers so quoted newlines do not affect counts.
-# Raise an error before publication if any count or file size is inconsistent.
+# Check the staged export after closing all output channels.
+# Arguments:
+#   directory   Staging directory containing the completed files.
+#   plan        Dictionary returned by coordinateExportPlan.
+#   atoms       Atom rows written, excluding the CSV header.
+#   frames      Frame rows written, excluding the CSV header.
+# Results:
+#   Return an empty string on success. Raise an error if row counts or
+#   binary sizes differ from the plan or the metadata file is empty.
 proc validateCoordinateExport {directory plan atoms frames} {
     if {$atoms != [dict get $plan atoms]} {error "Unexpected atom row count: $atoms"}
     if {$frames != [dict get $plan frames]} {error "Unexpected frame row count: $frames"}
@@ -287,8 +302,13 @@ proc writeExportMetadata {channel molid selection options plan} {
 
 # exportJsonObject
 #
-# Return a JSON object from a dictionary of plain keys and JSON-encoded values.
-# The optional indent aligns a nested object with its enclosing field.
+# Assemble a JSON object from individually encoded values.
+# Arguments:
+#   entries   Dictionary of plain keys and JSON-encoded values.
+#   indent    Optional whitespace prefix for a nested object.
+# Results:
+#   Return a multiline JSON object with quoted keys and values inserted
+#   exactly as supplied.
 proc exportJsonObject {entries {indent ""}} {
     set fields {}
     dict for {key value} $entries {
