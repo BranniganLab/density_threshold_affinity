@@ -42,8 +42,8 @@ def make_export(root, user=False):
         '1,1,0,0,PC,PO4,A,"A,1",72,0\n2,2,1,1,CL,BB,B,B,72,1\n'
     )
     (root / "frames.csv").write_text(
-        "frame,time_ps,a,b,c,alpha,beta,gamma\n"
-        "1,,10,10,10,90,90,90\n3,,10,10,10,90,90,90\n"
+        "frame,a,b,c\n"
+        "1,10,10,10\n3,10,10,10\n"
     )
     (root / "xyz.bin").write_bytes(bytes(48))
     if user:
@@ -141,12 +141,25 @@ def test_table_consistency(tmp_path):
     """Detect wrong frame indices and truncated atom tables with valid headers."""
     path = make_export(tmp_path / "bad")
     frames = path.parent / "frames.csv"
-    frames.write_text(frames.read_text().replace("3,,", "2,,"))
+    frames.write_text(frames.read_text().replace("3,10", "2,10"))
     with pytest.raises(ValueError, match="Unexpected frame"):
         read_coordinate_export(path)
     atoms = path.parent / "atoms.csv"
     atoms.write_text(atoms.read_text().splitlines()[0] + "\n")
     with pytest.raises(ValueError, match="Expected 2 rows"):
+        read_coordinate_export(path)
+
+
+def test_legacy_frame_angles(tmp_path):
+    """Accept older frame tables only when the recorded angles are right angles."""
+    path = make_export(tmp_path / "legacy")
+    frames = path.parent / "frames.csv"
+    table = ("frame,time_ps,a,b,c,alpha,beta,gamma\n"
+             "1,,10,10,10,90,90,90\n3,,10,10,10,90,90,90.0\n")
+    frames.write_text(table)
+    read_coordinate_export(path)
+    frames.write_text(table.replace("90.0", "120"))
+    with pytest.raises(ValueError, match="90-degree cell angles at frame 3"):
         read_coordinate_export(path)
 
 

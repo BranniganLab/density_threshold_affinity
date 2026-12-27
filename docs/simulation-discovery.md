@@ -22,6 +22,9 @@ is a display label, so two different runs can both be called `rep1`.
 
 Discovery reads version 2 `coordinate_export.json` descriptors with the
 `coordinate_export` format identifier and a relative `files` mapping.
+The frame table requires `frame,a,b,c` (loaded frame index and box lengths
+in Å). Assign times in Python. If an older export includes cell angles,
+discovery rejects values other than 90°.
 It checks the declared table columns, row counts, frame order and binary
 sizes. It reads neither binary array. The descriptor and all declared data
 files belong to the record. Original trajectory filenames are provenance
