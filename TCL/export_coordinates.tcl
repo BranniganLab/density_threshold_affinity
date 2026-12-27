@@ -15,7 +15,8 @@ set ::coordinateExportVersionFile [file join [file dirname [file normalize [info
 #               full protein and all beads of every membrane lipid. A spatial
 #               selection misses lipids that enter the region after -first.
 #               Apply radial cutoffs per frame during analysis instead.
-#   directory   New output directory. Existing paths are rejected.
+#   directory   New output directory. Existing paths and concurrent exports
+#               to the same destination are rejected.
 # Options:
 #   -first, -last   Inclusive loaded frame indices (default: all frames).
 #   -stride         Positive step between exported frames (default: 1).
@@ -26,8 +27,30 @@ set ::coordinateExportVersionFile [file join [file dirname [file normalize [info
 #   On failure, discard the staged output and propagate the error.
 proc exportCoordinates {molid selection directory args} {
     set options [validateExportArguments $molid {*}$args]
-    if {[file exists $directory]} {error "Output already exists: $directory"}
     set directory [file normalize $directory]
+    file mkdir [file dirname $directory]
+    set lock "$directory.lock"
+    set owner [open $lock {WRONLY CREAT EXCL}]
+    try {
+        close $owner
+        if {[file exists $directory]} {error "Output already exists: $directory"}
+        return [writeCoordinateExport $molid $selection $directory $options]
+    } finally {
+        file delete $lock
+    }
+}
+
+# writeCoordinateExport
+#
+# Stage, validate and publish one export while exportCoordinates owns the lock.
+# Arguments:
+#   molid       VMD molecule ID with the prepared trajectory loaded.
+#   selection   VMD selection text evaluated at the first exported frame.
+#   directory   Normalized destination reserved by the caller.
+#   options     Validated export arguments.
+# Results:
+#   Return the published directory or discard staged files on failure.
+proc writeCoordinateExport {molid selection directory options} {
     set tmp "$directory.partial.[pid]"
     if {[file exists $tmp]} {error "Staging directory already exists: $tmp"}
 
@@ -56,6 +79,7 @@ proc exportCoordinates {molid selection directory args} {
 
         dict for {key ch} $channels {close $ch}
         validateCoordinateExport $tmp $expectedOutput $atoms $frames
+        if {[file exists $directory]} {error "Output already exists: $directory"}
         file rename $tmp $directory
     } on error {message details} {
         dict for {key ch} $channels {catch {close $ch}}

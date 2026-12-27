@@ -264,11 +264,34 @@ proc validateCoordinateExport {directory expectedOutput atoms frames} {
         self.script.write_text(STUB)
         self.export("gamma", "-first", "1", "-stride", "2")
 
+    def test_concurrent_export(self):
+        """A competing process cannot publish or remove the first writer's lock."""
+        competitor = self.root / "competitor.tcl"
+        competitor.write_text(STUB)
+        hook = r"""
+rename validateCoordinateExport checkOriginal
+proc validateCoordinateExport {args} {
+    checkOriginal {*}$args
+    if {![catch {exec [info nameofexecutable] competitor.tcl [lindex $::argv 0] all} message]} {
+        error "Competing export succeeded"
+    }
+    if {![string match *replica.lock* $message]} {error $message}
+    if {![file exists replica.lock]} {error "Competing export removed the lock"}
+}
+"""
+        self.script.write_text(STUB.replace("exportCoordinates 7", hook + "exportCoordinates 7"))
+        self.export("all", "-preparation", "first writer")
+        self.assertFalse((self.root / "replica.lock").exists())
+        self.assertFalse(list(self.out.glob("replica.partial.*")))
+        meta = json.loads((self.out / "coordinate_export.json").read_text())
+        self.assertEqual(meta["preparation"], "first writer")
+
     def test_existing_export(self):
         """Protect existing output from replacement."""
         self.export("all")
         with self.assertRaises(subprocess.CalledProcessError) as error:
             self.export("all", "-stride", "2")
         self.assertIn("Output already exists", error.exception.stderr)
+        self.assertFalse((self.root / "replica.lock").exists())
         with (self.out / "frame_properties.csv").open() as stream:
             self.assertEqual(len(list(csv.DictReader(stream))), 4)

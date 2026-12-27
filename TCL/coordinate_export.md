@@ -15,9 +15,15 @@ exportCoordinates [molinfo top] {protein or resname DPPC CHOL} replica_01 \
     -preparation {Wrapped whole lipids and aligned protein backbone to frame 0}
 ```
 
-Use a new destination directory and adjust the timing and preparation note
+Use a new destination directory and adjust the frame range and preparation note
 to match your trajectory. The exporter writes coordinates as loaded, one frame
 at a time. Prepare any alignment and wrapping in VMD before exporting.
+
+The exporter reserves the destination with a sibling lock file (for example,
+`replica_01.lock`). A second export to the same destination fails immediately.
+The lock is removed on success or error. If VMD terminates unexpectedly,
+remove a leftover lock only after confirming that no export is still running
+for that destination.
 
 ## Choose what to export
 
