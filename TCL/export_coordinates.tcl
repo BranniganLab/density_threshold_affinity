@@ -62,7 +62,7 @@ proc exportCoordinates {molid selection directory args} {
             }
         }
 
-        set atoms [writeExportAtoms $out(atom_properties) $sel]
+        set atoms [writeAtomProperties $out(atom_properties) $sel]
         set frames [writeFramePropertiesAndBinaryData $out(frame_properties) $out(coordinates) \
             $out(user_fields) $molid $sel $count $options]
         writeExportMetadata $out(metadata) $molid $selection $options $plan
@@ -221,7 +221,7 @@ proc validateCoordinateExport {directory plan atoms frames} {
     }
 }
 
-# writeExportAtoms
+# writeAtomProperties
 #
 # Write the static atom table in the same order used for coordinates.
 # Arguments:
@@ -229,7 +229,7 @@ proc validateCoordinateExport {directory plan atoms frames} {
 #   sel       VMD atom selection command at the first exported frame.
 # Results:
 #   Return the number of atom rows written, excluding the header.
-proc writeExportAtoms {channel sel} {
+proc writeAtomProperties {channel sel} {
     set fields {index resid residue fragment resname name chain segname mass occupancy}
     puts $channel [join $fields ,]
     set atoms 0
