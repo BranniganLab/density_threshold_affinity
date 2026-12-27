@@ -182,6 +182,30 @@ class TestCoordinateExport(unittest.TestCase):
         result = self.export("late", "-user_fields", "on")
         self.assertNotIn("WARNING", result.stderr)
 
+    def test_channel_cleanup(self):
+        """Release channels and the selection after partial setup or writing."""
+        hook = r"""
+set initial [lsort [chan names]]
+rename fconfigure configureChannel
+proc fconfigure {channel args} {
+    if {$::selection eq "setup" && [lindex $args 1] eq "binary"} {
+        error "setup failure"
+    }
+    configureChannel $channel {*}$args
+}
+set result [catch {exportCoordinates 7 [lindex $argv 1] replica} message]
+if {!$result} {error "Expected export failure"}
+if {[lsort [chan names]] ne $initial} {error "Leaked channel"}
+if {[info exists ::selection]} {error "Leaked selection"}
+puts $message
+"""
+        self.script.write_text(STUB.split("exportCoordinates 7")[0] + hook)
+        for selection, reason in [("setup", "setup failure"), ("fail", "Missing frame")]:
+            with self.subTest(selection=selection):
+                result = self.export(selection)
+                self.assertIn(reason, result.stdout)
+                self.assertFalse(list(self.root.glob("replica*")))
+
     def test_staged_validation(self):
         """Simulate truncated output just before validation and verify cleanup."""
         for name in ("coordinates.bin", "user_fields.bin", "coordinate_export.json",

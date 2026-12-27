@@ -1,4 +1,6 @@
 # Source in VMD after preparing the molecule. See coordinate_export.md.
+package require Tcl 8.6
+
 set ::coordinateExportVersionFile [file join [file dirname [file normalize [info script]]] .. python dta _version.py]
 
 # exportCoordinates
@@ -34,49 +36,37 @@ proc exportCoordinates {molid selection directory args} {
 
     set channels {}
     set sel [atomselect $molid $selection frame [dict get $options -first]]
-    set failed [catch {
+    try {
+        # Determine which data to export.
         set count [$sel num]
         if {!$count} {error "Selection contains no atoms"}
-
-        set files [dict create atom_properties atom_properties.csv \
-            frame_properties frame_properties.csv coordinates coordinates.bin]
         set fields {}
         if {[dict get $options -user_fields]} {
             set fields [detectPopulatedUserFields $sel $options]
         }
-        if {[llength $fields]} {dict set files user_fields user_fields.bin}
-        dict set options fields $fields
 
-        set plan [calculateExpectedFileSizes $count $options]
-        dict set plan files $files
+        set plan [calculateExpectedFileSizes $count $options $fields]
+        dict set plan fields $fields
+        dict set plan files [getExportFilenames $fields]
         printExportSummary $plan $options
-        file mkdir $tmp
-        set out(user_fields) ""
-        dict for {key name} [dict merge $files {metadata coordinate_export.json}] {
-            set out($key) [open [file join $tmp $name] w]
-            lappend channels $out($key)
-            if {[dict exists $plan bytes $key]} {
-                fconfigure $out($key) -translation binary
-            } else {
-                fconfigure $out($key) -translation lf -encoding utf-8
-            }
-        }
 
-        set atoms [writeAtomProperties $out(atom_properties) $sel]
-        set frames [writeFramePropertiesAndBinaryData $out(frame_properties) $out(coordinates) \
-            $out(user_fields) $molid $sel $count $options]
-        writeMetadata $out(metadata) $molid $selection $options $plan
+        # Write and close all files before checking the staged bundle.
+        set channels [openExportFiles $tmp $plan]
+        set atoms [writeAtomProperties [dict get $channels atom_properties] $sel]
+        set frames [writeFramePropertiesAndBinaryData $channels $molid $sel $options $plan]
+        writeMetadata [dict get $channels metadata] $molid $selection $options $plan
 
-        foreach ch $channels {close $ch}
+        dict for {key ch} $channels {close $ch}
         validateCoordinateExport $tmp $plan $atoms $frames
         file rename $tmp $directory
-    } message details]
-    $sel delete
-    if {$failed} {
-        foreach ch $channels {catch {close $ch}}
+    } on error {message details} {
+        dict for {key ch} $channels {catch {close $ch}}
         file delete -force $tmp
         return -options $details $message
+    } finally {
+        $sel delete
     }
+
     puts "Export complete. Saved $frames frames to $directory"
     if {[dict get $options -user_fields] && ![llength $fields]} {
         puts stderr "WARNING: All user fields were zero across all selected atoms and exported frames. Skipped user_fields.bin."
@@ -146,20 +136,68 @@ proc detectPopulatedUserFields {sel options} {
     return [lsort $active]
 }
 
+# getExportFilenames
+#
+# Define the relative filenames for one coordinate export.
+# Arguments:
+#   fields   Ordered list of populated user fields, or empty to omit them.
+# Results:
+#   Return a dictionary mapping each output role to its filename.
+proc getExportFilenames {fields} {
+    set files [dict create \
+        atom_properties atom_properties.csv \
+        frame_properties frame_properties.csv \
+        coordinates coordinates.bin \
+        metadata coordinate_export.json]
+    if {[llength $fields]} {dict set files user_fields user_fields.bin}
+    return $files
+}
+
+# openExportFiles
+#
+# Create the staging directory and configure the export channels.
+# Arguments:
+#   directory   New staging directory for this export.
+#   plan        Export filenames and expected binary sizes.
+# Results:
+#   Return open channels keyed by file role. The caller closes them.
+#   If setup fails, close every channel opened here before propagating
+#   the error to the caller for staging directory cleanup.
+proc openExportFiles {directory plan} {
+    file mkdir $directory
+    set channels {}
+    try {
+        dict for {key name} [dict get $plan files] {
+            set ch [open [file join $directory $name] w]
+            dict set channels $key $ch
+            if {[dict exists $plan bytes $key]} {
+                fconfigure $ch -translation binary
+            } else {
+                fconfigure $ch -translation lf -encoding utf-8
+            }
+        }
+    } on error {message details} {
+        dict for {key ch} $channels {catch {close $ch}}
+        return -options $details $message
+    }
+    return $channels
+}
+
 # calculateExpectedFileSizes
 #
 # Compute the expected row counts and binary storage before writing.
 # Arguments:
 #   count     Number of selected atoms per frame.
-#   options   Validated export options including populated field names.
+#   options   Validated export arguments.
+#   fields    Ordered list of populated user fields.
 # Results:
 #   Return a dictionary containing the atom and frame counts and the
 #   expected byte count for each enabled binary output.
-proc calculateExpectedFileSizes {count options} {
+proc calculateExpectedFileSizes {count options fields} {
     array set opt $options
     set frames [expr {1 + ($opt(-last) - $opt(-first)) / $opt(-stride)}]
     set bytes [dict create coordinates [expr {12 * $count * $frames}]]
-    set width [llength $opt(fields)]
+    set width [llength $fields]
     if {$width} {
         dict set bytes user_fields [expr {4 * $width * $count * $frames}]
     }
@@ -170,7 +208,7 @@ proc calculateExpectedFileSizes {count options} {
 #
 # Summarize the export before writing begins.
 # Arguments:
-#   plan      Expected counts and byte sizes plus the export filenames.
+#   plan      Expected counts, byte sizes, filenames and populated fields.
 #   options   Validated options used to build the plan.
 # Results:
 #   Print atom and frame counts, stride, user field status and estimated
@@ -181,7 +219,7 @@ proc printExportSummary {plan options} {
     puts "Frame stride: [dict get $options -stride]"
     set status disabled
     if {[dict get $options -user_fields]} {
-        set status [join [dict get $options fields] ", "]
+        set status [join [dict get $plan fields] ", "]
         if {$status eq ""} {set status "none populated"}
     }
     puts "User fields: $status"
@@ -216,9 +254,8 @@ proc validateCoordinateExport {directory plan atoms frames} {
             error "Invalid size for $name: expected $expected bytes, found $actual"
         }
     }
-    if {![file size [file join $directory coordinate_export.json]]} {
-        error "Empty coordinate_export.json"
-    }
+    set metadata [dict get $plan files metadata]
+    if {![file size [file join $directory $metadata]]} {error "Empty $metadata"}
 }
 
 # writeAtomProperties
@@ -245,30 +282,32 @@ proc writeAtomProperties {channel sel} {
 # Write frame_properties.csv, coordinates.bin and, when requested and populated,
 # user_fields.bin in one pass over the frames with fixed selection membership.
 # Arguments:
-#   frameChannel   Open text channel for frame indices, times and cell data.
-#   xyzChannel     Open binary channel for little-endian float32 XYZ triplets.
-#   userChannel    Binary channel for populated fields, or empty to skip.
-#   molid          VMD molecule ID supplying the periodic cell.
-#   sel            Fixed VMD atom selection command advanced by this procedure.
-#   count          Expected number of atoms per frame.
-#   options        Validated export options including populated field names.
+#   channels   Open output channels returned by openExportFiles.
+#   molid      VMD molecule ID supplying the periodic cell.
+#   sel        Fixed VMD selection advanced through the requested frames.
+#   options    Validated export arguments.
+#   plan       Expected atom count and populated user fields.
 # Results:
 #   Return the number of frames written.
-proc writeFramePropertiesAndBinaryData {frameChannel xyzChannel userChannel molid sel count options} {
+proc writeFramePropertiesAndBinaryData {channels molid sel options plan} {
+    set count [dict get $plan atoms]
+    set fields [dict get $plan fields]
+    set frameChannel [dict get $channels frame_properties]
+    set xyzChannel [dict get $channels coordinates]
     array set opt $options
     puts $frameChannel "frame,time_ps,a,b,c,alpha,beta,gamma"
     set time ""
-    set width [llength $opt(fields)]
+    set width [llength $fields]
     set frames 0
     for {set f $opt(-first)} {$f <= $opt(-last)} {incr f $opt(-stride)} {
         $sel frame $f
         set xyz [concat {*}[$sel get {x y z}]]
         if {[llength $xyz] != 3 * $count} {error "Invalid coordinates at frame $f"}
         puts -nonewline $xyzChannel [binary format r* $xyz]
-        if {$userChannel ne ""} {
-            set values [concat {*}[$sel get $opt(fields)]]
+        if {$width} {
+            set values [concat {*}[$sel get $fields]]
             if {[llength $values] != $width * $count} {error "Invalid user fields at frame $f"}
-            puts -nonewline $userChannel [binary format r* $values]
+            puts -nonewline [dict get $channels user_fields] [binary format r* $values]
         }
 
         set cell [molinfo $molid get {a b c alpha beta gamma} frame $f]
@@ -286,8 +325,8 @@ proc writeFramePropertiesAndBinaryData {frameChannel xyzChannel userChannel moli
 #   channel     Open text channel for coordinate_export.json.
 #   molid       VMD molecule ID supplying the source filenames.
 #   selection   Original VMD selection text.
-#   options     Validated export options including populated field names.
-#   plan        Expected dimensions and filenames assembled by exportCoordinates.
+#   options     Validated export arguments.
+#   plan        Expected dimensions, filenames and populated user fields.
 # Results:
 #   Write one JSON object and leave the channel open.
 proc writeMetadata {channel molid selection options plan} {
@@ -303,7 +342,7 @@ proc writeMetadata {channel molid selection options plan} {
 
     # Associated files
     set files {}
-    dict for {key name} [dict get $plan files] {
+    dict for {key name} [dict remove [dict get $plan files] metadata] {
         dict set files $key [jsonString $name]
     }
     dict set metadata files [exportJsonObject $files "  "]
@@ -328,9 +367,10 @@ proc writeMetadata {channel molid selection options plan} {
     dict set metadata axes [jsonString "xyz"]
 
     # Optional user fields
-    set width [llength $opt(fields)]
+    set fields [dict get $plan fields]
+    set width [llength $fields]
     if {$width} {
-        dict set metadata user_fields [jsonStringArray $opt(fields)]
+        dict set metadata user_fields [jsonStringArray $fields]
         dict set metadata user_shape [format {[%d, %d, %d]} $frames $count $width]
     }
 
@@ -354,8 +394,11 @@ proc getPackageVersion {} {
     set version unknown
     if {[file readable $::coordinateExportVersionFile]} {
         set fh [open $::coordinateExportVersionFile r]
-        regexp {__version__\s*=\s*"([^"]+)"} [read $fh] match version
-        close $fh
+        try {
+            regexp {__version__\s*=\s*"([^"]+)"} [read $fh] match version
+        } finally {
+            close $fh
+        }
     }
     return $version
 }

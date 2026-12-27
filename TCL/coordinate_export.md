@@ -1,7 +1,9 @@
 # Export prepared coordinates from VMD
 
 Export coordinates and metadata for one replica from VMD for analysis in Python.
-The existing polarDensityBin workflow continues to use its own files.
+This exporter requires Tcl 8.6 or later. Run `info patchlevel` in the VMD
+Tk Console to check your version. The existing polarDensityBin workflow
+continues to use its own files.
 
 Load the molecule and trajectory in VMD, prepare coordinates and assign any
 landmarks first. In the Tk Console, with the repository as the working directory:
