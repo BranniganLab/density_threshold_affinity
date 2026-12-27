@@ -65,7 +65,7 @@ proc exportCoordinates {molid selection directory args} {
         set atoms [writeAtomProperties $out(atom_properties) $sel]
         set frames [writeFramePropertiesAndBinaryData $out(frame_properties) $out(coordinates) \
             $out(user_fields) $molid $sel $count $options]
-        writeExportMetadata $out(metadata) $molid $selection $options $plan
+        writeMetadata $out(metadata) $molid $selection $options $plan
 
         foreach ch $channels {close $ch}
         validateCoordinateExport $tmp $plan $atoms $frames
@@ -279,7 +279,7 @@ proc writeFramePropertiesAndBinaryData {frameChannel xyzChannel userChannel moli
     return $frames
 }
 
-# writeExportMetadata
+# writeMetadata
 #
 # Record the source files, preparation and binary layout of a completed export.
 # Arguments:
@@ -290,7 +290,7 @@ proc writeFramePropertiesAndBinaryData {frameChannel xyzChannel userChannel moli
 #   plan        Expected dimensions and filenames assembled by exportCoordinates.
 # Results:
 #   Write one JSON object and leave the channel open.
-proc writeExportMetadata {channel molid selection options plan} {
+proc writeMetadata {channel molid selection options plan} {
     set count [dict get $plan atoms]
     set frames [dict get $plan frames]
     array set opt $options
