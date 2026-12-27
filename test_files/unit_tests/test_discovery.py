@@ -1,0 +1,173 @@
+"""Discover synthetic version 2 exports independently of a VMD installation."""
+
+import json
+
+import pytest
+
+from dta import (
+    ReplicaSet,
+    SimulationManifest,
+    discover_simulations,
+    read_coordinate_export,
+)
+
+
+def make_export(root, user=False):
+    """Write a tiny bundle with nondefault names and a strided frame range."""
+    root.mkdir(parents=True)
+    files = {
+        "atom_properties": "atoms.csv",
+        "frame_properties": "frames.csv",
+        "coordinates": "xyz.bin",
+    }
+    data = {
+        "format": "coordinate_export",
+        "format_version": 2,
+        "files": files,
+        "source_files": ["unavailable.dcd"],
+        "selection": "all",
+        "preparation": "aligned",
+        "n_atoms": 2,
+        "n_frames": 2,
+        "first": 1,
+        "last": 4,
+        "stride": 2,
+        "shape": [2, 2, 3],
+        "dtype": "<f4",
+        "order": "C",
+        "axes": "xyz",
+    }
+    (root / "atoms.csv").write_text(
+        "index,resid,residue,fragment,resname,name,chain,segname,mass,occupancy\n"
+        '1,1,0,0,PC,PO4,A,"A,1",72,0\n2,2,1,1,CL,BB,B,B,72,1\n'
+    )
+    (root / "frames.csv").write_text(
+        "frame,time_ps,a,b,c,alpha,beta,gamma\n"
+        "1,,10,10,10,90,90,90\n3,,10,10,10,90,90,90\n"
+    )
+    (root / "xyz.bin").write_bytes(bytes(48))
+    if user:
+        files["user_fields"] = "values.bin"
+        data["user_fields"] = ["user", "user2", "user3", "user4"]
+        data["user_shape"] = [2, 2, 4]
+        (root / "values.bin").write_bytes(bytes(64))
+    path = root / "coordinate_export.json"
+    path.write_text(json.dumps(data))
+    return path
+
+
+def test_cumulative_discovery(tmp_path):
+    """Combine roots, preserve annotations and keep replica assignment explicit."""
+    first = make_export(tmp_path / "A" / "rep1")
+    second = make_export(tmp_path / "B" / "rep1", user=True)
+    manifest = SimulationManifest()
+    assert manifest.discover(first.parent, recursive=False) == 1
+    original = manifest.records[0]
+    original.metadata["condition"] = "A"
+    assert manifest.discover([tmp_path, second.parent]) == 1
+    assert manifest.discover(tmp_path) == 0
+    assert manifest.select(condition="A") == (original,)
+    assert [r.name for r in manifest] == ["rep1", "rep1"]
+    assert [len(r.files) for r in manifest] == [4, 5]
+    assert original.contents["resnames"] == ["CL", "PC"]
+    assert original.contents["preparation"] == "aligned"
+    assert original.metadata == {"condition": "A"}
+    assert original.files[0] == first
+    assert second.parent / "values.bin" in manifest.records[1].files
+
+    path = tmp_path / "inventory.json"
+    manifest.save(path)
+    restored = SimulationManifest.load(path)
+    assert restored.discover(tmp_path) == 0
+    assert restored.records[0].contents == original.contents
+    group = ReplicaSet("A", restored.select(condition="A"))
+    assert group.replicas == (restored.records[0],)
+
+
+def test_search_order_and_scope(tmp_path):
+    """Skip staging folders and avoid duplicates from overlapping searches."""
+    make_export(tmp_path / "z")
+    make_export(tmp_path / "a")
+    make_export(tmp_path / "export.partial.123")
+    (tmp_path / "notes.json").write_text("unrelated")
+    assert not list(discover_simulations(tmp_path, recursive=False))
+    results = discover_simulations([str(tmp_path), tmp_path / "a"])
+    assert [r.name for r in results] == ["a", "z"]
+
+
+@pytest.mark.parametrize(
+    "field,value",
+    [
+        ("format", "other"),
+        ("format_version", 3),
+        ("n_atoms", True),
+        ("shape", [2, 2, 4]),
+        ("stride", 0),
+        ("user_shape", [1, 2, 4]),
+        ("dtype", ">f4"),
+        ("n_frames", 3),
+        ("preparation", float("nan")),
+    ],
+)
+def test_invalid_metadata(tmp_path, field, value):
+    """Skip invalid exports and continue to the next valid simulation."""
+    bad = make_export(tmp_path / "bad", user=True)
+    data = json.loads(bad.read_text())
+    data[field] = value
+    bad.write_text(json.dumps(data))
+    make_export(tmp_path / "good")
+    with pytest.warns(UserWarning, match="bad"):
+        assert [r.name for r in discover_simulations(tmp_path)] == ["good"]
+
+
+@pytest.mark.parametrize(
+    "filename,content",
+    [
+        ("xyz.bin", b"short"),
+        ("values.bin", bytes(65)),
+        ("atoms.csv", b"index,resname\n1,PC\n"),
+        ("coordinate_export.json", b"{"),
+    ],
+)
+def test_damaged_bundle(tmp_path, filename, content):
+    """Reject damaged tables, descriptors and binary arrays."""
+    path = make_export(tmp_path / "bad", user=True)
+    (path.parent / filename).write_bytes(content)
+    with pytest.warns(UserWarning, match="coordinate_export.json"):
+        assert SimulationManifest().discover(tmp_path) == 0
+
+
+def test_table_consistency(tmp_path):
+    """Detect wrong frame indices and truncated atom tables with valid headers."""
+    path = make_export(tmp_path / "bad")
+    frames = path.parent / "frames.csv"
+    frames.write_text(frames.read_text().replace("3,,", "2,,"))
+    with pytest.raises(ValueError, match="Unexpected frame"):
+        read_coordinate_export(path)
+    atoms = path.parent / "atoms.csv"
+    atoms.write_text(atoms.read_text().splitlines()[0] + "\n")
+    with pytest.raises(ValueError, match="Expected 2 rows"):
+        read_coordinate_export(path)
+
+
+def test_nonlocal_files(tmp_path):
+    """A descriptor must reference files inside its own bundle."""
+    path = make_export(tmp_path / "bad")
+    outside = tmp_path / "other.bin"
+    outside.write_bytes(bytes(48))
+    data = json.loads(path.read_text())
+    for member in ("../other.bin", str(outside), "missing.bin"):
+        data["files"]["coordinates"] = member
+        path.write_text(json.dumps(data))
+        with pytest.raises(ValueError, match="coordinates"):
+            read_coordinate_export(path)
+
+
+def test_incomplete_search(tmp_path):
+    """Identify missing roots and recognizable bundles lacking a descriptor."""
+    (tmp_path / "atom_properties.csv").touch()
+    (tmp_path / "coordinates.bin").touch()
+    with pytest.warns(UserWarning, match="missing coordinate_export.json"):
+        assert not list(discover_simulations(tmp_path))
+    with pytest.warns(UserWarning, match="missing_root"):
+        assert not list(discover_simulations(tmp_path / "missing_root"))
