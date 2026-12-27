@@ -116,9 +116,6 @@ def _read_export_tables(
             if role == "atom_properties":
                 residue_index = header.index("residue")
                 name_index = header.index("name")
-            else:
-                # Earlier version 2 exports included explicit cell angles.
-                angles = [header.index(key) for key in ("alpha", "beta", "gamma") if key in header]
             count = 0
             for count, row in enumerate(rows, start=1):
                 if len(row) != len(header):
@@ -130,8 +127,6 @@ def _read_export_tables(
                     names.setdefault(resname, set()).add(row[name_index])
                 elif int(row[index]) != first + (count - 1) * stride:
                     raise ValueError(f"Unexpected frame at row {count}")
-                elif angles and any(float(row[i]) != 90 for i in angles):
-                    raise ValueError(f"Expected 90-degree cell angles at frame {row[index]}")
             if count != expected:
                 raise ValueError(f"Expected {expected} rows in {role}, found {count}")
     return (

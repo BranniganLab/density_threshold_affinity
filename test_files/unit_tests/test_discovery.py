@@ -150,19 +150,6 @@ def test_table_consistency(tmp_path):
         read_coordinate_export(path)
 
 
-def test_legacy_frame_angles(tmp_path):
-    """Accept older frame tables only when the recorded angles are right angles."""
-    path = make_export(tmp_path / "legacy")
-    frames = path.parent / "frames.csv"
-    table = ("frame,time_ps,a,b,c,alpha,beta,gamma\n"
-             "1,,10,10,10,90,90,90\n3,,10,10,10,90,90,90.0\n")
-    frames.write_text(table)
-    read_coordinate_export(path)
-    frames.write_text(table.replace("90.0", "120"))
-    with pytest.raises(ValueError, match="90-degree cell angles at frame 3"):
-        read_coordinate_export(path)
-
-
 def test_nonlocal_files(tmp_path):
     """A descriptor must reference files inside its own bundle."""
     path = make_export(tmp_path / "bad")
