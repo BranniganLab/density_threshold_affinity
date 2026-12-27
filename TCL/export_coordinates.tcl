@@ -294,50 +294,85 @@ proc writeExportMetadata {channel molid selection options plan} {
     set count [dict get $plan atoms]
     set frames [dict get $plan frames]
     array set opt $options
+    set metadata {}
+
+    # Export format and software version
+    dict set metadata format [jsonString "coordinate_export"]
+    dict set metadata format_version 2
+    dict set metadata dta_version [jsonString [getPackageVersion]]
+
+    # Associated files
+    set files {}
+    dict for {key name} [dict get $plan files] {
+        dict set files $key [jsonString $name]
+    }
+    dict set metadata files [exportJsonObject $files "  "]
+
+    # Simulation provenance
+    set paths [lindex [molinfo $molid get filename] 0]
+    dict set metadata source_files [jsonStringArray $paths]
+    dict set metadata selection [jsonString $selection]
+    dict set metadata preparation [jsonString $opt(-preparation)]
+
+    # Frame selection
+    dict set metadata first $opt(-first)
+    dict set metadata last $opt(-last)
+    dict set metadata stride $opt(-stride)
+
+    # Coordinate array layout
+    dict set metadata n_atoms $count
+    dict set metadata n_frames $frames
+    dict set metadata dtype [jsonString "<f4"]
+    dict set metadata shape [format {[%d, %d, 3]} $frames $count]
+    dict set metadata order [jsonString "C"]
+    dict set metadata axes [jsonString "xyz"]
+
+    # Optional user fields
+    set width [llength $opt(fields)]
+    if {$width} {
+        dict set metadata user_fields [jsonStringArray $opt(fields)]
+        dict set metadata user_shape [format {[%d, %d, %d]} $frames $count $width]
+    }
+
+    # Physical units
+    dict set metadata length_unit [jsonString "angstrom"]
+    dict set metadata angle_unit [jsonString "degree"]
+    dict set metadata time_unit [jsonString "ps"]
+
+    puts $channel [exportJsonObject $metadata]
+}
+
+# getPackageVersion
+#
+# Read the package version from the Python source tree.
+# Arguments:
+#   None. The version file path is set when this script is sourced.
+# Results:
+#   Return the version string, or "unknown" if the file is unavailable
+#   or contains no recognizable version assignment.
+proc getPackageVersion {} {
     set version unknown
     if {[file readable $::coordinateExportVersionFile]} {
         set fh [open $::coordinateExportVersionFile r]
         regexp {__version__\s*=\s*"([^"]+)"} [read $fh] match version
         close $fh
     }
+    return $version
+}
 
-    set paths {}
-    foreach path [lindex [molinfo $molid get filename] 0] {
-        lappend paths [jsonString $path]
+# jsonStringArray
+#
+# Encode a Tcl list as a JSON array of strings.
+# Arguments:
+#   values   Ordered list of unescaped strings.
+# Results:
+#   Return a JSON array, preserving order and escaping each value once.
+proc jsonStringArray {values} {
+    set encoded {}
+    foreach value $values {
+        lappend encoded [jsonString $value]
     }
-    set files {}
-    dict for {key name} [dict get $plan files] {
-        dict set files $key [jsonString $name]
-    }
-    set metadata [dict create \
-        format [jsonString "coordinate_export"] \
-        format_version 2 \
-        files [exportJsonObject $files "  "] \
-        dta_version [jsonString $version] \
-        source_files [format {[%s]} [join $paths ", "]] \
-        selection [jsonString $selection] \
-        preparation [jsonString $opt(-preparation)] \
-        first [format %d $opt(-first)] \
-        last [format %d $opt(-last)] \
-        stride [format %d $opt(-stride)] \
-        n_atoms $count \
-        n_frames $frames \
-        dtype [jsonString "<f4"] \
-        shape [format {[%d, %d, 3]} $frames $count] \
-        order [jsonString "C"] \
-        axes [jsonString "xyz"] \
-        length_unit [jsonString "angstrom"] \
-        angle_unit [jsonString "degree"] \
-        time_unit [jsonString "ps"]]
-
-    if {[llength $opt(fields)]} {
-        set names {}
-        foreach name $opt(fields) {lappend names [jsonString $name]}
-        dict set metadata user_fields [format {[%s]} [join $names ", "]]
-        dict set metadata user_shape [format {[%d, %d, %d]} $frames $count [llength $names]]
-    }
-
-    puts $channel [exportJsonObject $metadata]
+    return [format {[%s]} [join $encoded ", "]]
 }
 
 # exportJsonObject
