@@ -38,10 +38,14 @@ proc exportCoordinates {molid selection directory args} {
         set count [$sel num]
         if {!$count} {error "Selection contains no atoms"}
 
+        set files [dict create atom_properties atom_properties.csv \
+            frame_properties frame_properties.csv coordinates coordinates.bin]
+        if {[dict get $options -user_fields]} {dict set files user_fields user_fields.bin}
+
         set plan [coordinateExportPlan $count $options]
+        dict set plan files $files
         printExportSummary $plan $options
         file mkdir $tmp
-        set files [dict get $plan files]
         set out(user_fields) ""
         dict for {key name} [dict merge $files {metadata coordinate_export.json}] {
             set out($key) [open [file join $tmp $name] w]
@@ -110,31 +114,28 @@ proc validateExportArguments {molid args} {
 
 # coordinateExportPlan
 #
-# Compute the expected layout before opening any output files.
+# Compute the expected row counts and binary storage before writing.
 # Arguments:
 #   count     Number of selected atoms per frame.
 #   options   Dictionary returned by validateExportArguments.
 # Results:
-#   Return a dictionary containing the atom and frame counts, relative
-#   data filenames and expected byte count for each binary file.
+#   Return a dictionary containing the atom and frame counts and the
+#   expected byte count for each enabled binary output.
 proc coordinateExportPlan {count options} {
     array set opt $options
     set frames [expr {1 + ($opt(-last) - $opt(-first)) / $opt(-stride)}]
-    set files [dict create atom_properties atom_properties.csv \
-        frame_properties frame_properties.csv coordinates coordinates.bin]
     set bytes [dict create coordinates [expr {12 * $count * $frames}]]
     if {$opt(-user_fields)} {
-        dict set files user_fields user_fields.bin
         dict set bytes user_fields [expr {16 * $count * $frames}]
     }
-    return [dict create atoms $count frames $frames files $files bytes $bytes]
+    return [dict create atoms $count frames $frames bytes $bytes]
 }
 
 # printExportSummary
 #
 # Summarize the export before writing begins.
 # Arguments:
-#   plan      Dictionary returned by coordinateExportPlan.
+#   plan      Expected counts and byte sizes plus the export filenames.
 #   options   Validated options used to build the plan.
 # Results:
 #   Print atom and frame counts, stride, user field status and estimated
@@ -159,7 +160,7 @@ proc printExportSummary {plan options} {
 # Check the staged export after closing all output channels.
 # Arguments:
 #   directory   Staging directory containing the completed files.
-#   plan        Dictionary returned by coordinateExportPlan.
+#   plan        Expected counts and byte sizes plus the export filenames.
 #   atoms       Atom rows written, excluding the CSV header.
 #   frames      Frame rows written, excluding the CSV header.
 # Results:
@@ -249,7 +250,7 @@ proc writeExportFrames {frameChannel xyzChannel userChannel molid sel count opti
 #   molid       VMD molecule ID supplying the source filenames.
 #   selection   Original VMD selection text.
 #   options     Dictionary returned by validateExportArguments.
-#   plan        Expected dimensions and filenames from coordinateExportPlan.
+#   plan        Expected dimensions and filenames assembled by exportCoordinates.
 # Results:
 #   Write one JSON object and leave the channel open.
 proc writeExportMetadata {channel molid selection options plan} {
