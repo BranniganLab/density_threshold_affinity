@@ -60,7 +60,7 @@ proc exportCoordinates {molid selection directory args} {
         }
 
         set atoms [writeExportAtoms $out(atom_properties) $sel]
-        set frames [writeExportFrames $out(frame_properties) $out(coordinates) \
+        set frames [writeFramePropertiesAndBinaryData $out(frame_properties) $out(coordinates) \
             $out(user_fields) $molid $sel $count $options]
         writeExportMetadata $out(metadata) $molid $selection $options $plan
 
@@ -238,9 +238,10 @@ proc writeExportAtoms {channel sel} {
     return $atoms
 }
 
-# writeExportFrames
+# writeFramePropertiesAndBinaryData
 #
-# Stream one frame at a time without reevaluating selection membership.
+# Write frame_properties.csv, coordinates.bin and, when requested and populated,
+# user_fields.bin in one pass over the frames with fixed selection membership.
 # Arguments:
 #   frameChannel   Open text channel for frame indices, times and cell data.
 #   xyzChannel     Open binary channel for little-endian float32 XYZ triplets.
@@ -251,7 +252,7 @@ proc writeExportAtoms {channel sel} {
 #   options        Validated export options including populated field names.
 # Results:
 #   Return the number of frames written.
-proc writeExportFrames {frameChannel xyzChannel userChannel molid sel count options} {
+proc writeFramePropertiesAndBinaryData {frameChannel xyzChannel userChannel molid sel count options} {
     array set opt $options
     puts $frameChannel "frame,time_ps,a,b,c,alpha,beta,gamma"
     set time ""
