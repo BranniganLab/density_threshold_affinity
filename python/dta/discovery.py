@@ -58,11 +58,15 @@ def read_coordinate_export(path: str | Path) -> SimulationRecord:
         raise ValueError("Expected atom_properties, frame_properties and coordinates")
     sizes = {"coordinates": 12 * frames * atoms}
     if "user_fields" in files:
-        if data.get("user_fields") != ["user", "user2", "user3", "user4"]:
+        fields = data.get("user_fields")
+        allowed = ("user", "user2", "user3", "user4")
+        if not isinstance(fields, list) or not fields:
+            raise ValueError("Expected a nonempty user_fields list")
+        if fields != [name for name in allowed if name in fields]:
             raise ValueError("Invalid user_fields order")
-        if data.get("user_shape") != [frames, atoms, 4]:
+        if data.get("user_shape") != [frames, atoms, len(fields)]:
             raise ValueError("Invalid user_shape")
-        sizes["user_fields"] = 16 * frames * atoms
+        sizes["user_fields"] = 4 * len(fields) * frames * atoms
     elif "user_fields" in data or "user_shape" in data:
         raise ValueError("User field metadata has no corresponding file")
 

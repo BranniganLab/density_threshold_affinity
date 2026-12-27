@@ -223,3 +223,29 @@ def test_display_label_persistence(tmp_path):
     assert str(moved / "rep1") in str(saved)
     assert record.name in str(saved)
     assert saved.contents == record.contents
+
+
+@pytest.mark.parametrize("fields", [["user2"], ["user2", "user4"]])
+def test_populated_user_fields(tmp_path, fields):
+    """Validate user data against the retained field count."""
+    path = make_export(tmp_path / "run", user=True)
+    data = json.loads(path.read_text())
+    data.update(user_fields=fields, user_shape=[2, 2, len(fields)])
+    path.write_text(json.dumps(data))
+    binary = path.parent / "values.bin"
+    binary.write_bytes(bytes(16 * len(fields)))
+    assert read_coordinate_export(path).contents["user_fields"] == fields
+    binary.write_bytes(bytes(64))
+    with pytest.raises(ValueError, match="byte count"):
+        read_coordinate_export(path)
+
+
+@pytest.mark.parametrize("fields", [[], ["user1"], ["user2", "user2"], ["user4", "user"]])
+def test_invalid_user_fields(tmp_path, fields):
+    """Reject missing, unknown, repeated and out-of-order channel names."""
+    path = make_export(tmp_path / "run", user=True)
+    data = json.loads(path.read_text())
+    data.update(user_fields=fields, user_shape=[2, 2, len(fields)])
+    path.write_text(json.dumps(data))
+    with pytest.raises(ValueError, match="user_fields"):
+        read_coordinate_export(path)
