@@ -213,14 +213,14 @@ puts $message
             with self.subTest(name=name):
                 hook = r"""
 rename validateCoordinateExport checkOriginal
-proc validateCoordinateExport {directory plan atoms frames} {
+proc validateCoordinateExport {directory expectedOutput atoms frames} {
     set name [lindex $::argv 1]
     if {$name eq "frame_count"} {
         incr frames -1
     } else {
         close [open [file join $directory $name] w]
     }
-    checkOriginal $directory $plan $atoms $frames
+    checkOriginal $directory $expectedOutput $atoms $frames
 }
 """
                 self.script.write_text(STUB.replace("exportCoordinates 7", hook + "exportCoordinates 7"))
