@@ -71,24 +71,31 @@ Open `coordinate_export.json` first. The `format` identifier is
 `coordinate_export`. The `files` object maps each data role to a path
 relative to the bundle directory. It includes `user_fields` only when enabled.
 
+`csv.DictReader` returns strings. Convert numeric fields as needed.
+
 ```python
+import csv
 import json
 from pathlib import Path
+
 import numpy as np
-import pandas as pd
 
 root = Path("replica_01")
 meta = json.loads((root / "coordinate_export.json").read_text(encoding="utf-8"))
 files = meta["files"]
-atoms = pd.read_csv(root / files["atom_properties"], keep_default_na=False)
-frames = pd.read_csv(root / files["frame_properties"])
+
+with (root / files["atom_properties"]).open(encoding="utf-8", newline="") as stream:
+    atoms = list(csv.DictReader(stream))
+with (root / files["frame_properties"]).open(encoding="utf-8", newline="") as stream:
+    frames = list(csv.DictReader(stream))
+
 xyz = np.memmap(root / files["coordinates"], mode="r", dtype=meta["dtype"],
                 shape=tuple(meta["shape"]))
 if "user_fields" in files:
     user = np.memmap(root / files["user_fields"], mode="r", dtype=meta["dtype"],
                      shape=tuple(meta["user_shape"]))
     print(dict(zip(meta["user_fields"], user[0, 0])))
-print(frames.iloc[0].frame, atoms.iloc[0]["index"], xyz[0, 0])
+print(int(frames[0]["frame"]), int(atoms[0]["index"]), xyz[0, 0])
 ```
 
 - `atom_properties.csv` records VMD index, resid, residue, fragment, resname, name,
