@@ -19,9 +19,6 @@ set ::coordinateExportVersionFile [file join [file dirname [file normalize [info
 # Options:
 #   -first, -last   Inclusive loaded frame indices (default: all frames).
 #   -stride         Positive step between exported frames (default: 1).
-#   -dt             Picoseconds per loaded frame before striding. Omit to
-#                   leave time_ps blank in frame_properties.csv.
-#   -time0          Time of loaded frame zero in ps (default: 0).
 #   -user_fields    Export populated VMD user fields per atom (default: off).
 #   -preparation    Optional note describing how the molecule was prepared.
 # Results:
@@ -40,6 +37,7 @@ proc exportCoordinates {molid selection directory args} {
         # Determine which data to export.
         set count [$sel num]
         if {!$count} {error "Selection contains no atoms"}
+        validateCellAngles $molid $options
         set fields {}
         if {[dict get $options -user_fields]} {
             set fields [detectPopulatedUserFields $sel $options]
@@ -76,7 +74,7 @@ proc exportCoordinates {molid selection directory args} {
 
 # validateExportArguments
 #
-# Apply defaults and validate frame bounds and timing before opening files.
+# Apply defaults and validate frame bounds and stride before opening files.
 # Arguments:
 #   molid   VMD molecule ID used to determine the loaded frame count.
 #   args    Option/value pairs documented by exportCoordinates.
@@ -84,7 +82,7 @@ proc exportCoordinates {molid selection directory args} {
 #   Return a dictionary of validated options keyed by their command flags.
 proc validateExportArguments {molid args} {
     set n [molinfo $molid get numframes]
-    array set opt [list -first 0 -last [expr {$n - 1}] -stride 1 -time0 0 -dt {} \
+    array set opt [list -first 0 -last [expr {$n - 1}] -stride 1 \
         -preparation {} -user_fields 0]
     if {[llength $args] % 2} {error "Expected option/value pairs"}
     foreach {key value} $args {
@@ -101,10 +99,27 @@ proc validateExportArguments {molid args} {
     if {$opt(-first) < 0 || $opt(-last) >= $n || $opt(-last) < $opt(-first) || $opt(-stride) < 1} {
         error "Invalid frame range or stride for $n loaded frames"
     }
-    if {$opt(-dt) ne "" && !($opt(-dt) > 0 && $opt(-dt) < Inf && abs($opt(-time0)) < Inf)} {
-        error "Expected positive finite -dt and finite -time0 in ps"
-    }
     return [array get opt]
+}
+
+# validateCellAngles
+#
+# Check every requested frame before creating output files. Only box lengths
+# are stored, so the three cell angles must all be 90 degrees.
+# Arguments:
+#   molid     VMD molecule ID supplying the periodic cell.
+#   options   Validated frame bounds and stride.
+# Results:
+#   Return an empty string on success or report the first invalid frame.
+proc validateCellAngles {molid options} {
+    array set opt $options
+    for {set f $opt(-first)} {$f <= $opt(-last)} {incr f $opt(-stride)} {
+        set angles [molinfo $molid get {alpha beta gamma} frame $f]
+        lassign $angles alpha beta gamma
+        if {$alpha != 90 || $beta != 90 || $gamma != 90} {
+            error "Frame $f: expected alpha, beta and gamma to be 90 degrees, got $angles"
+        }
+    }
 }
 
 # detectPopulatedUserFields
@@ -295,8 +310,7 @@ proc writeFramePropertiesAndBinaryData {channels molid sel options expectedOutpu
     set frameChannel [dict get $channels frame_properties]
     set xyzChannel [dict get $channels coordinates]
     array set opt $options
-    puts $frameChannel "frame,time_ps,a,b,c,alpha,beta,gamma"
-    set time ""
+    puts $frameChannel "frame,a,b,c"
     set width [llength $fields]
     set frames 0
     for {set f $opt(-first)} {$f <= $opt(-last)} {incr f $opt(-stride)} {
@@ -310,9 +324,8 @@ proc writeFramePropertiesAndBinaryData {channels molid sel options expectedOutpu
             puts -nonewline [dict get $channels user_fields] [binary format r* $values]
         }
 
-        set cell [molinfo $molid get {a b c alpha beta gamma} frame $f]
-        if {$opt(-dt) ne ""} {set time [expr {$opt(-time0) + $f * double($opt(-dt))}]}
-        puts $frameChannel "$f,$time,[join $cell ,]"
+        set cell [molinfo $molid get {a b c} frame $f]
+        puts $frameChannel "$f,[join $cell ,]"
         incr frames
     }
     return $frames
@@ -374,10 +387,7 @@ proc writeMetadata {channel molid selection options expectedOutput} {
         dict set metadata user_shape [format {[%d, %d, %d]} $frames $count $width]
     }
 
-    # Physical units
     dict set metadata length_unit [jsonString "angstrom"]
-    dict set metadata angle_unit [jsonString "degree"]
-    dict set metadata time_unit [jsonString "ps"]
 
     puts $channel [exportJsonObject $metadata]
 }

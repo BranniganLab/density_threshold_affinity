@@ -19,7 +19,15 @@ proc molinfo {id op key args} {
     switch $key {
         numframes {return 4}
         filename {return [list [list {a b.psf} data.dcd]]}
-        default {return [list [lindex $args 1] 20 30 90 90 120]}
+        {a b c} {return [list [lindex $args 1] 20 30]}
+        {alpha beta gamma} {
+            set angles {90 90.0 90}
+            if {[lindex $args 1] == 2 && $::selection in $key} {
+                lset angles [lsearch -exact $key $::selection] 89.999
+            }
+            return $angles
+        }
+        default {error "Unexpected molinfo key: $key"}
     }
 }
 proc atomselect {id text flag start} {
@@ -85,8 +93,7 @@ class TestCoordinateExport(unittest.TestCase):
     def test_readback(self):
         """Check original frame indices, atom ordering, quoting and XYZ layout."""
         note = 'aligned "A"\nwrapped'
-        result = self.export("all", "-first", "1", "-stride", "2", "-dt", "5",
-                    "-time0", "100", "-preparation", note)
+        result = self.export("all", "-first", "1", "-stride", "2", "-preparation", note)
         meta = json.loads((self.out / "coordinate_export.json").read_text())
         self.assertEqual(meta["format"], "coordinate_export")
         self.assertEqual(meta["files"], {
@@ -110,9 +117,11 @@ class TestCoordinateExport(unittest.TestCase):
         self.assertEqual(atoms[1]["segname"], 'A,"B')
         with (self.out / "frame_properties.csv").open() as stream:
             frames = list(csv.DictReader(stream))
-        self.assertEqual([f["frame"] for f in frames], ["1", "3"])
-        self.assertEqual([float(f["time_ps"]) for f in frames], [105, 115])
-        self.assertEqual([f["a"] for f in frames], ["1", "3"])
+        self.assertEqual(list(frames[0]), ["frame", "a", "b", "c"])
+        self.assertEqual([list(row.values()) for row in frames],
+                         [["1", "1", "20", "30"], ["3", "3", "20", "30"]])
+        self.assertNotIn("time_unit", meta)
+        self.assertNotIn("angle_unit", meta)
         data = np.memmap(self.out / "coordinates.bin", mode="r",
                          dtype=meta["dtype"], shape=tuple(meta["shape"]))
         np.testing.assert_array_equal(data, [[[1, -2.5, 3], [4, 5, 6]],
@@ -233,6 +242,7 @@ proc validateCoordinateExport {directory expectedOutput atoms frames} {
     def test_failures(self):
         """Reject invalid inputs and clean up a failure midway through writing."""
         for args in [("none",), ("shortAtoms",), ("all", "-stride", "0"), ("all", "-last", "4"),
+                     ("all", "-dt", "4"), ("all", "-time0", "0"),
                      ("fail",), ("short", "-user_fields", "on"),
                      ("all", "-user_fields", "invalid")]:
             with self.subTest(args=args):
@@ -240,10 +250,25 @@ proc validateCoordinateExport {directory expectedOutput atoms frames} {
                     self.export(*args)
                 self.assertFalse(list(self.root.glob("replica*")))
 
+    def test_cell_angles(self):
+        """Reject each tilted angle before opening files, ignoring skipped frames."""
+        hook = 'proc openExportFiles {directory expectedOutput} {error "Opened too soon"}\n'
+        self.script.write_text(STUB.replace("exportCoordinates 7", hook + "exportCoordinates 7"))
+        for angle in ("alpha", "beta", "gamma"):
+            with self.subTest(angle=angle):
+                with self.assertRaises(subprocess.CalledProcessError) as error:
+                    self.export(angle)
+                self.assertIn("Frame 2:", error.exception.stderr)
+                self.assertIn("89.999", error.exception.stderr)
+                self.assertFalse(list(self.root.glob("replica*")))
+        self.script.write_text(STUB)
+        self.export("gamma", "-first", "1", "-stride", "2")
+
     def test_existing_export(self):
-        """Leave unknown times blank and protect existing output."""
+        """Protect existing output from replacement."""
         self.export("all")
-        with self.assertRaises(subprocess.CalledProcessError):
-            self.export("all", "-dt", "4")
+        with self.assertRaises(subprocess.CalledProcessError) as error:
+            self.export("all", "-stride", "2")
+        self.assertIn("Output already exists", error.exception.stderr)
         with (self.out / "frame_properties.csv").open() as stream:
-            self.assertEqual([r["time_ps"] for r in csv.DictReader(stream)], [""] * 4)
+            self.assertEqual(len(list(csv.DictReader(stream))), 4)

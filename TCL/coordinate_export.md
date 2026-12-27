@@ -11,7 +11,7 @@ landmarks first. In the Tk Console, with the repository as the working directory
 ```tcl
 source TCL/export_coordinates.tcl
 exportCoordinates [molinfo top] {protein or resname DPPC CHOL} replica_01 \
-    -first 0 -stride 10 -dt 20 -time0 0 \
+    -first 0 -stride 10 \
     -preparation {Wrapped whole lipids and aligned protein backbone to frame 0}
 ```
 
@@ -40,14 +40,16 @@ the beads needed for leaflet assignment and pose analysis.
 and keeps those that move away. For density or occupancy measurements,
 apply `Rmax` separately to each frame during analysis.
 
-## Choose frames and timing
+## Choose frames
 
 By default all loaded frames are used. The optional bounds `-first` and `-last`
 are inclusive VMD indices, and `-stride` defaults to 1. These indices refer to
-the loaded molecule, which may already have been subsampled. Omit `-dt` to
-leave time blank. For equally spaced frames, time in ps is
-`time0 + frame * dt`, with dt measured between consecutive loaded frames
-before export striding. The default time0 is zero.
+the loaded molecule, which may already have been subsampled. Use these frame
+indices in Python to assign simulation times if needed.
+
+Before writing any files, the exporter checks that alpha, beta and gamma
+are each exactly 90° for every selected frame. It stops at the first
+invalid frame and reports its index and angles. Skipped frames are ignored.
 
 ## Optional user fields
 
@@ -105,8 +107,8 @@ print(int(frames[0]["frame"]), int(atoms[0]["index"]), xyz[0, 0])
 - `atom_properties.csv` records VMD index, resid, residue, fragment, resname, name,
   chain, segname, mass and occupancy. Use residue for a single-residue lipid
   when resid repeats. Fragment groups depend on the bonds known to VMD.
-- `frame_properties.csv` records frame, time_ps, lengths a/b/c in Å and angles
-  alpha/beta/gamma in degrees exactly as supplied by VMD.
+- `frame_properties.csv` contains `frame,a,b,c` — the loaded VMD frame index
+  and the three box lengths in Å.
 - `coordinates.bin` stores headerless little-endian float32 values in Å.
   Each XYZ triplet corresponds to one atom row, with all atoms of each
   frame contiguous. Array indices are CSV row positions, starting at zero.
