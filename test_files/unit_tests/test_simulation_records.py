@@ -100,3 +100,15 @@ def test_elic_replica_sets():
         assert [r.contents["frames"] for r in group] == list(range(1000, 1004))
         expected = 320 if group.name == "A" else None
         assert all(r.metadata.get("temperature") == expected for r in group)
+
+
+@pytest.mark.parametrize("invalid", ["", "   ", None])
+def test_edit_display_name(invalid):
+    """Invalid edits leave an existing label unchanged on a standalone record."""
+    record = SimulationRecord("rep1", "data", metadata={"condition": "open"})
+    record.name = "Open 1"
+    with pytest.raises(ValueError, match="name"):
+        record.name = invalid
+    assert record.name == "Open 1"
+    assert record.directory_name is None
+    assert "condition: open" in str(record)

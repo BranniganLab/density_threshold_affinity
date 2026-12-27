@@ -10,7 +10,7 @@ inventory = SimulationManifest()
 added = inventory.discover("data/ELIC")
 added += inventory.discover(["data/additional_runs", "data/bulk"])
 for record in inventory:
-    print(record.name, record.contents["n_frames"], record.contents["resnames"])
+    print(record)
 
 inventory.save("data/inventory.json")
 inventory = SimulationManifest.load("data/inventory.json")
@@ -30,6 +30,31 @@ and need not exist on this machine.
 Invalid bundles and unreadable directories produce warnings with paths.
 A folder with both standard atom and coordinate files but no descriptor
 also produces a warning. Other unrelated files are ignored.
+
+## Inspect and label a simulation
+
+Use the original directory and export details to identify a run, then give
+it a label that will be meaningful when comparing simulations.
+
+```python
+record = inventory.records[0]
+print(record)
+record.name = "3:1 PC:CL Open — Rep 1"
+print(record.directory_name)  # Original directory name, e.g. rep1
+inventory.save("data/inventory.json")
+```
+
+Changing a label leaves the files and replica membership untouched. Labels
+survive a manifest round trip and repeated searches. A project can separately
+group runs in a `ReplicaSet` named `3:1 PC:CL Open`.
+
+The summary uses only stored properties. For example,
+`record.contents["residue_counts"]["CL"]` counts distinct VMD `residue`
+indices represented by CL atoms, even if their `resid` values repeat.
+`record.contents["atom_names"]["CL"]` lists the unique exported atom or bead
+names across those residues. Partial selections can omit residues or beads.
+One molecule can also contain multiple residues, so these counts alone do
+not establish molecular composition.
 
 ## Inspect a selection before adding it
 

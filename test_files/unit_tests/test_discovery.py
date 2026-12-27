@@ -171,3 +171,55 @@ def test_incomplete_search(tmp_path):
         assert not list(discover_simulations(tmp_path))
     with pytest.warns(UserWarning, match="missing_root"):
         assert not list(discover_simulations(tmp_path / "missing_root"))
+
+
+def test_exported_residue_summary(tmp_path):
+    """Count VMD residues once across beads and repeated topology residue IDs."""
+    path = make_export(tmp_path / "rep1", user=True)
+    data = json.loads(path.read_text())
+    data.update(n_atoms=5, shape=[2, 5, 3], user_shape=[2, 5, 4])
+    path.write_text(json.dumps(data))
+    (path.parent / "xyz.bin").write_bytes(bytes(120))
+    (path.parent / "values.bin").write_bytes(bytes(160))
+    with (path.parent / "atoms.csv").open("a") as stream:
+        stream.write("3,1,0,0,PC,NC3,A,A,72,0\n")
+        stream.write("4,1,2,2,PC,PO4,B,B,72,0\n")
+        stream.write("5,1,2,2,PC,NC3,B,B,72,0\n")
+
+    record = read_coordinate_export(path)
+    assert record.contents["residue_counts"] == {"PC": 2, "CL": 1}
+    assert record.contents["atom_names"] == {"PC": ["NC3", "PO4"], "CL": ["BB"]}
+
+    # Inspecting a record should still work when its data are offline.
+    path.parent.rename(tmp_path / "offline")
+    summary = str(record)
+    assert "PC | 2 | NC3, PO4" in summary
+    assert "User fields: user, user2, user3, user4" in summary
+    assert "Frames: 2" in summary and "Atoms: 5" in summary
+    assert "Selection: all" in summary and "Preparation: aligned" in summary
+
+
+def test_display_label_persistence(tmp_path):
+    """Retain the user's label and source directory across reload and discovery."""
+    root = tmp_path / "data"
+    path = make_export(root / "rep1")
+    inventory = SimulationManifest()
+    inventory.discover(root)
+    record = inventory.records[0]
+    group = ReplicaSet("3:1 PC:CL Open", [record])
+    record.name = "3:1 PC:CL Open — Rep 1"
+    assert group.replicas == (record,)
+    assert group.name == "3:1 PC:CL Open"
+    assert record.files[0] == path
+    assert "User fields: disabled" in str(record)
+
+    inventory.save(root / "inventory.json")
+    moved = root.rename(tmp_path / "moved")
+    restored = SimulationManifest.load(moved / "inventory.json")
+    assert restored.discover(moved) == 0
+    saved = restored.records[0]
+    assert saved.name == record.name
+    assert saved.directory_name == "rep1"
+    assert str(moved / "rep1") in str(saved)
+    assert record.name in str(saved)
+    assert saved.contents == record.contents

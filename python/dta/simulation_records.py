@@ -32,8 +32,7 @@ class SimulationRecord:
         contents: Mapping[str, object] | None = None,
         metadata: Mapping[str, object] | None = None,
     ) -> None:
-        if not isinstance(name, str) or not name.strip():
-            raise ValueError("A simulation requires a nonempty name.")
+        self.name = name
         if isinstance(files, (str, Path)):
             files = (files,)
         self._files = tuple(Path(path).resolve() for path in files)
@@ -41,9 +40,52 @@ class SimulationRecord:
             raise ValueError("A simulation requires at least one file.")
         if len(set(self._files)) != len(self._files):
             raise ValueError("A simulation cannot list the same file twice.")
-        self.name = name
         self.contents = dict(contents or {})
         self.metadata = dict(metadata or {})
+
+    @property
+    def name(self) -> str:
+        """Editable display label, independent of the simulation's files."""
+        return self._name
+
+    @name.setter
+    def name(self, value: str) -> None:
+        if not isinstance(value, str) or not value.strip():
+            raise ValueError("A simulation requires a nonempty name.")
+        self._name = value
+
+    @property
+    def directory_name(self) -> str | None:
+        """Original directory label, if captured during discovery."""
+        return self.contents.get("directory_name")
+
+    def __str__(self) -> str:
+        """Summarize the simulation from stored properties without file I/O."""
+        lines = [self.name]
+        if self.directory_name is not None:
+            lines.append(f"Directory: {self.files[0].parent}")
+            if self.files[0].parent.name != self.directory_name:
+                lines.append(f"Original directory: {self.directory_name}")
+        for key, label in (
+            ("n_atoms", "Atoms"),
+            ("n_frames", "Frames"),
+            ("selection", "Selection"),
+            ("preparation", "Preparation"),
+        ):
+            if key in self.contents and self.contents[key] != "":
+                lines.append(f"{label}: {self.contents[key]}")
+        if self.directory_name is not None:
+            fields = self.contents.get("user_fields", [])
+            lines.append("User fields: " + (", ".join(fields) or "disabled"))
+
+        counts = self.contents.get("residue_counts", {})
+        if counts and "atom_names" in self.contents:
+            lines.append("Residue | Count | Atom names")
+            for residue in sorted(counts):
+                names = self.contents["atom_names"].get(residue, [])
+                lines.append(f"{residue} | {counts[residue]} | {', '.join(names)}")
+        lines.extend(f"{key}: {value}" for key, value in self.metadata.items())
+        return "\n".join(lines)
 
     @property
     def files(self) -> tuple[Path, ...]:

@@ -18,8 +18,9 @@ def read_coordinate_export(path: str | Path) -> SimulationRecord:
 
     The directory name supplies a display label. The descriptor and its local
     data files form the record's file list. Original input paths are provenance
-    only. Export properties and sorted residue names go into record.contents,
-    leaving record.metadata available for the user's annotations.
+    only. Store the original directory name, export properties, residue counts
+    and available atom names in record.contents. Reserve record.metadata for
+    user annotations.
 
     Stream the CSV tables to check row counts and frame order. Check binary
     lengths without loading coordinates or user fields. Invalid bundles raise
@@ -78,15 +79,20 @@ def read_coordinate_export(path: str | Path) -> SimulationRecord:
                     raise ValueError(f"Unexpected byte count for {name}")
         paths[role] = member
 
-    data["resnames"] = _read_export_tables(paths, atoms, frames, first, stride)
+    counts, names = _read_export_tables(paths, atoms, frames, first, stride)
+    data["directory_name"] = root.name
+    data["resnames"] = sorted(counts)
+    data["residue_counts"] = counts
+    data["atom_names"] = names
     return SimulationRecord(root.name, [path, *paths.values()], contents=data)
 
 
 def _read_export_tables(
     paths: dict[str, Path], atoms: int, frames: int, first: int, stride: int
-) -> list[str]:
-    """Check both CSV tables in one streaming pass each and return residue names."""
-    residues = set()
+) -> tuple[dict[str, int], dict[str, list[str]]]:
+    """Check both tables and summarize the exported residues in one pass."""
+    residues: dict[str, set[int]] = {}
+    names: dict[str, set[str]] = {}
     for role, column, expected, columns in (
         (
             "atom_properties",
@@ -103,17 +109,26 @@ def _read_export_tables(
             if missing or len(set(header)) != len(header):
                 raise ValueError(f"Missing or duplicate columns in {role}: {header}")
             index = header.index(column)
+            if role == "atom_properties":
+                residue_index = header.index("residue")
+                name_index = header.index("name")
             count = 0
             for count, row in enumerate(rows, start=1):
                 if len(row) != len(header):
                     raise ValueError(f"Malformed {role} row {count}")
                 if role == "atom_properties":
-                    residues.add(row[index])
+                    # VMD's residue index distinguishes repeated resid values.
+                    resname = row[index]
+                    residues.setdefault(resname, set()).add(int(row[residue_index]))
+                    names.setdefault(resname, set()).add(row[name_index])
                 elif int(row[index]) != first + (count - 1) * stride:
                     raise ValueError(f"Unexpected frame at row {count}")
             if count != expected:
                 raise ValueError(f"Expected {expected} rows in {role}, found {count}")
-    return sorted(residues)
+    return (
+        {key: len(values) for key, values in residues.items()},
+        {key: sorted(values) for key, values in names.items()},
+    )
 
 
 def discover_simulations(
