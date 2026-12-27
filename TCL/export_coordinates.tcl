@@ -42,7 +42,7 @@ proc exportCoordinates {molid selection directory args} {
             frame_properties frame_properties.csv coordinates coordinates.bin]
         if {[dict get $options -user_fields]} {dict set files user_fields user_fields.bin}
 
-        set plan [coordinateExportPlan $count $options]
+        set plan [calculateExpectedFileSizes $count $options]
         dict set plan files $files
         printExportSummary $plan $options
         file mkdir $tmp
@@ -112,7 +112,7 @@ proc validateExportArguments {molid args} {
     return [array get opt]
 }
 
-# coordinateExportPlan
+# calculateExpectedFileSizes
 #
 # Compute the expected row counts and binary storage before writing.
 # Arguments:
@@ -121,7 +121,7 @@ proc validateExportArguments {molid args} {
 # Results:
 #   Return a dictionary containing the atom and frame counts and the
 #   expected byte count for each enabled binary output.
-proc coordinateExportPlan {count options} {
+proc calculateExpectedFileSizes {count options} {
     array set opt $options
     set frames [expr {1 + ($opt(-last) - $opt(-first)) / $opt(-stride)}]
     set bytes [dict create coordinates [expr {12 * $count * $frames}]]
