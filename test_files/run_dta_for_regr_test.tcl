@@ -1,6 +1,9 @@
 set scriptDir [file dirname [file normalize [info script]]]
 set DTA_path [file normalize [file join $scriptDir "../TCL/polarDensity_for_DTA.tcl"]]
 source $DTA_path
+if {[info exists ::env(DTA_TEST_BUNDLE)]} {
+    source [file join $scriptDir ../TCL/export_coordinates.tcl]
+}
 
 
 proc load_and_run_test {trajpath groname xtcname config home} {
@@ -11,6 +14,14 @@ proc load_and_run_test {trajpath groname xtcname config home} {
 		animate delete beg 0 end 0 skip 0 top
 	}
 	polarDensityBin $config
+	if {[info exists ::env(DTA_TEST_BUNDLE)]} {
+		# Export before deleting the molecule so user2 retains the leaflet assignments.
+		global params
+		exportCoordinates [molinfo top] [lindex $params(atomsels) 0] $::env(DTA_TEST_BUNDLE) \
+			-first $params(start_frame) -last $params(end_frame) -stride $params(dt) \
+			-user_fields on
+		puts "Coordinate export succeeded"
+	}
 	mol delete top
 	cd $home
 }
