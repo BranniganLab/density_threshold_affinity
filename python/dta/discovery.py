@@ -134,6 +134,10 @@ def _read_export_tables(
                 length_indices = [header.index(axis) for axis in ("a", "b", "c")]
             count = 0
             for count, row in enumerate(rows, start=1):
+                if count > expected:
+                    raise ValueError(
+                        f"Expected {expected} rows in {role}, found at least {count}"
+                    )
                 if len(row) != len(header):
                     raise ValueError(f"Malformed {role} row {count}")
                 if role == "atom_properties":

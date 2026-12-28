@@ -162,6 +162,16 @@ def test_damaged_bundle(tmp_path, filename, content):
         assert SimulationManifest().discover(tmp_path) == 0
 
 
+@pytest.mark.parametrize("filename", ["atoms.csv", "frames.csv"])
+def test_excess_rows(tmp_path, filename):
+    """Reject the first extra row before checking its columns."""
+    path = make_export(tmp_path / "extra")
+    with (path.parent / filename).open("a") as stream:
+        stream.write("malformed\n")
+    with pytest.raises(ValueError, match="Expected 2 rows.*found at least 3"):
+        read_coordinate_export(path)
+
+
 def test_table_consistency(tmp_path):
     """Detect wrong frame indices and truncated atom tables with valid headers."""
     path = make_export(tmp_path / "bad")
