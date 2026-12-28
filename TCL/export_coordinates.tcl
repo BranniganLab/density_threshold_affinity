@@ -1,5 +1,5 @@
 # Source in VMD after preparing the molecule. See coordinate_export.md.
-package require Tcl 8.6
+package require Tcl 8.5
 
 set ::coordinateExportVersionFile [file join [file dirname [file normalize [info script]]] .. python dta _version.py]
 
@@ -31,13 +31,13 @@ proc exportCoordinates {molid selection directory args} {
     file mkdir [file dirname $directory]
     set lock "$directory.lock"
     set owner [open $lock {WRONLY CREAT EXCL}]
-    try {
+    catch {
         close $owner
         if {[file exists $directory]} {error "Output already exists: $directory"}
-        return [writeCoordinateExport $molid $selection $directory $options]
-    } finally {
-        file delete $lock
-    }
+        writeCoordinateExport $molid $selection $directory $options
+    } result details
+    file delete $lock
+    return -options $details $result
 }
 
 # writeCoordinateExport
@@ -56,7 +56,7 @@ proc writeCoordinateExport {molid selection directory options} {
 
     set channels {}
     set sel [atomselect $molid $selection frame [dict get $options -first]]
-    try {
+    set status [catch {
         # Determine which data to export.
         set count [$sel num]
         if {!$count} {error "Selection contains no atoms"}
@@ -81,12 +81,12 @@ proc writeCoordinateExport {molid selection directory options} {
         validateCoordinateExport $tmp $expectedOutput $atoms $frames
         if {[file exists $directory]} {error "Output already exists: $directory"}
         file rename $tmp $directory
-    } on error {message details} {
+    } message details]
+    $sel delete
+    if {$status} {
         dict for {key ch} $channels {catch {close $ch}}
         file delete -force $tmp
         return -options $details $message
-    } finally {
-        $sel delete
     }
 
     puts "Export complete. Saved $frames frames to $directory"
@@ -205,7 +205,7 @@ proc getExportFilenames {fields} {
 proc openExportFiles {directory expectedOutput} {
     file mkdir $directory
     set channels {}
-    try {
+    if {[catch {
         dict for {key name} [dict get $expectedOutput files] {
             set ch [open [file join $directory $name] w]
             dict set channels $key $ch
@@ -215,7 +215,7 @@ proc openExportFiles {directory expectedOutput} {
                 fconfigure $ch -translation lf -encoding utf-8
             }
         }
-    } on error {message details} {
+    } message details]} {
         dict for {key ch} $channels {catch {close $ch}}
         return -options $details $message
     }
@@ -428,11 +428,10 @@ proc getPackageVersion {} {
     set version unknown
     if {[file readable $::coordinateExportVersionFile]} {
         set fh [open $::coordinateExportVersionFile r]
-        try {
-            regexp {__version__\s*=\s*"([^"]+)"} [read $fh] match version
-        } finally {
-            close $fh
-        }
+        set status [catch {read $fh} contents details]
+        close $fh
+        if {$status} {return -options $details $contents}
+        regexp {__version__\s*=\s*"([^"]+)"} $contents match version
     }
     return $version
 }
