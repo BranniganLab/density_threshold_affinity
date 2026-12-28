@@ -206,6 +206,39 @@ class PolarBinGrid:
             areas[radial_ring, :] = self.calc_bin_area(bin_address)
         return areas
 
+    @property
+    def n_bins(self) -> int:
+        """Total number of bins, with angular bins varying fastest."""
+        return self.r.n_bins * self.theta.n_bins
+
+    def bin_id(self, address: BinAddress) -> int:
+        """Flatten a valid radial and angular address in row-major order."""
+        return int(np.ravel_multi_index(address, (self.r.n_bins, self.theta.n_bins)))
+
+    def bin_address(self, bin_id: int) -> BinAddress:
+        """Recover a bin address from a flat ID, rejecting out-of-grid IDs."""
+        indices = np.unravel_index(bin_id, (self.r.n_bins, self.theta.n_bins))
+        return BinAddress(*map(int, indices))
+
+    def map_coords_to_bin_ids(self, r: np.ndarray, theta: np.ndarray) -> np.ndarray:
+        """Map broadcastable radii and angles in radians to flat integer IDs.
+
+        Bins include their lower edge and exclude their upper edge. Angles
+        wrap at 2π. Radii outside the grid and nonfinite coordinates get -1.
+        Use the stored edges to avoid rounding down exact bin boundaries.
+        """
+        if self.n_bins > np.iinfo(np.int32).max:
+            raise ValueError("Grid is too large for int32 bin IDs.")
+        r, theta = np.broadcast_arrays(np.asarray(r, float), np.asarray(theta, float))
+        valid = (r >= self.r.lower_bound) & (r < self.r.upper_bound) & np.isfinite(theta)
+        ids = np.full(r.shape, -1, dtype=np.int32)
+        radial = np.searchsorted(self.r.bin_edges, r[valid], side="right") - 1
+        angles = theta[valid] % (2 * np.pi)
+        # A tiny negative angle can round to 2π after wrapping.
+        angular = np.searchsorted(self.theta.bin_edges[1:-1], angles, side="right")
+        ids[valid] = radial * self.theta.n_bins + angular
+        return ids
+
     def map_coord_to_bin_idx(self, coord: Coordinate) -> BinAddress | None:
         """
         Determine which bin contains a given polar coordinate.
@@ -221,12 +254,8 @@ class PolarBinGrid:
             The (radial index, angular index) of the bin,
             or None if the point lies outside the grid.
         """
-        theta_idx = int((coord[1] % (2.0 * np.pi)) // self.theta.bin_width)
-        r_idx = int((coord[0] - self.r.lower_bound) // self.r.bin_width)
-
-        if 0 <= r_idx < self.r.n_bins and 0 <= theta_idx < self.theta.n_bins:
-            return BinAddress(r_idx, theta_idx)
-        return None
+        bin_id = self.map_coords_to_bin_ids(*coord).item()
+        return None if bin_id == -1 else self.bin_address(bin_id)
 
     def get_bins_in_region(self,
                            corner1: Coordinate,
