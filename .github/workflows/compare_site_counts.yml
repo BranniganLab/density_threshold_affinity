@@ -1,0 +1,70 @@
+name: Compare VMD and Python site counts
+
+on:
+  push:
+    branches:
+      - '**'
+
+jobs:
+  build-vmd:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v6
+
+      - name: Install build dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y \
+            build-essential \
+            libx11-dev \
+            libglu1-mesa-dev \
+            libxi-dev \
+            libxext-dev \
+            libxmu-dev \
+            libjpeg-dev \
+            libpng-dev \
+            tcl-dev \
+            tk-dev \
+            python3-dev \
+            flex \
+            bison \
+            git
+
+      - name: Set up Python 3.11
+        uses: actions/setup-python@v6
+        with:
+          python-version: "3.11"
+
+      - name: Install Python dependencies
+        run: |
+          python -m pip install --upgrade pip
+          pip install numpy matplotlib
+          pip install pytest
+          pip install ./python/
+
+      - name: Set up VMD
+        id: setup-vmd
+        uses: BranniganLab/setup-vmd@ae464c279176585de8a94bd7c7bd11eee4da5783
+        with:
+          github-app-id: ${{ secrets.GH_APP_ID }}
+          github-app-private-key: ${{ secrets.GH_APP_PRIVATE_KEY }}
+
+      - name: Report VMD cache status
+        run: |
+          echo "VMD cache hit: ${{ steps.setup-vmd.outputs.cache-hit }}"
+
+      - name: Run polarDensityBin and export the same prepared trajectory
+        working-directory: test_files
+        env:
+          DTA_TEST_BUNDLE: ${{ runner.temp }}/elic-export
+        run: |
+          set -eo pipefail
+          vmd -dispdev none -e ./run_dta_for_regr_test.tcl 2>&1 | tee vmd.log
+          grep -Fx 'Coordinate export succeeded' vmd.log
+
+      - name: Check Tcl reference output and compare per-frame site counts
+        working-directory: test_files
+        env:
+          DTA_TEST_BUNDLE: ${{ runner.temp }}/elic-export
+        run: python -m pytest -v tcl_regr_test.py compare_site_counts.py
