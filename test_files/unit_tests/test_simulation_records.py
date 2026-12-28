@@ -112,3 +112,22 @@ def test_edit_display_name(invalid):
     assert record.name == "Open 1"
     assert record.directory_name is None
     assert "condition: open" in str(record)
+
+
+@pytest.mark.parametrize("extra", [
+    {},
+    {"user_fields": None},
+    {"residue_counts": None, "atom_names": {}},
+    {"atom_names": None},
+    {"atom_names": {"PC": None}},
+    {"user_fields": [None], "atom_names": {"PC": [None]}},
+])
+def test_partial_summary(extra):
+    """Missing export details leave a standalone record printable."""
+    contents = {"directory_name": "run", "residue_counts": {"PC": 2}, **extra}
+    record = SimulationRecord("rep1", "run/data", contents=contents)
+    summary = str(record)
+    assert summary.startswith("rep1\n")
+    assert "User fields: None exported" in summary
+    if isinstance(contents.get("atom_names"), dict) and contents["residue_counts"]:
+        assert "PC | 2 |" in summary

@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from collections.abc import Iterable, Iterator, Mapping
+from collections.abc import Iterable, Iterator, Mapping, Sequence
 from pathlib import Path
 
 
@@ -61,6 +61,14 @@ class SimulationRecord:
 
     def __str__(self) -> str:
         """Summarize the simulation from stored properties without file I/O."""
+        def format_names(value: object) -> str:
+            """Show available names even when a standalone record is incomplete."""
+            if isinstance(value, str):
+                return value
+            if not isinstance(value, Sequence):
+                return ""
+            return ", ".join(name for name in value if isinstance(name, str))
+
         lines = [self.name]
         if self.directory_name is not None:
             lines.append(f"Directory: {self.files[0].parent}")
@@ -75,15 +83,16 @@ class SimulationRecord:
             if key in self.contents and self.contents[key] != "":
                 lines.append(f"{label}: {self.contents[key]}")
         if self.directory_name is not None:
-            fields = self.contents.get("user_fields", [])
-            lines.append("User fields: " + (", ".join(fields) or "None exported"))
+            fields = format_names(self.contents.get("user_fields"))
+            lines.append("User fields: " + (fields or "None exported"))
 
-        counts = self.contents.get("residue_counts", {})
-        if counts and "atom_names" in self.contents:
+        counts = self.contents.get("residue_counts")
+        atom_names = self.contents.get("atom_names")
+        if isinstance(counts, Mapping) and counts and isinstance(atom_names, Mapping):
             lines.append("Residue | Count | Atom names")
             for residue in sorted(counts):
-                names = self.contents["atom_names"].get(residue, [])
-                lines.append(f"{residue} | {counts[residue]} | {', '.join(names)}")
+                names = format_names(atom_names.get(residue))
+                lines.append(f"{residue} | {counts[residue]} | {names}")
         lines.extend(f"{key}: {value}" for key, value in self.metadata.items())
         return "\n".join(lines)
 
