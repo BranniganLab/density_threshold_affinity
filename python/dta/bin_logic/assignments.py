@@ -112,7 +112,8 @@ class BinAssignments:
         totals = np.zeros(self.grid.n_bins)
         counts = np.zeros(self.grid.n_bins, dtype=np.int64)
         for frame, (ids, keep) in enumerate(self._observations(selection)):
-            totals += np.bincount(ids, weights=values[frame, keep], minlength=self.grid.n_bins)
+            weights = values[frame, keep].astype(totals.dtype, copy=False)
+            totals += np.bincount(ids, weights=weights, minlength=self.grid.n_bins)
             counts += np.bincount(ids, minlength=self.grid.n_bins)
         means = np.full(self.grid.n_bins, np.nan)
         np.divide(totals, counts, out=means, where=counts > 0)

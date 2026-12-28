@@ -61,10 +61,11 @@ def test_site_and_density(assigned):
     np.testing.assert_allclose(density * a.grid.bin_areas, counts.mean(axis=0))
 
 
-def test_mean_height(assigned):
+@pytest.mark.parametrize("dtype", [np.float32, np.longdouble])
+def test_mean_height(assigned, dtype):
     """Weight every observation equally and distinguish empty bins from zero."""
     a, xyz = assigned
-    means = a.calculate_binned_mean(xyz[:, :, 2])
+    means = a.calculate_binned_mean(xyz[:, :, 2].astype(dtype))
     np.testing.assert_allclose(means, [[3, 4, np.nan, np.nan], [np.nan, 7, np.nan, np.nan]])
     assert a.calculate_binned_mean([0, 0, 0, 0])[0, 0] == 0
     assert np.isnan(a.calculate_binned_mean(xyz[:, :, 2], np.zeros(4, bool))).all()
