@@ -9,6 +9,8 @@ from ._version import __version__
 __all__ = ["__version__",
     "SimulationRecord",
     "SimulationManifest",
+    "discover_simulations",
+    "read_coordinate_export",
     "ReplicaSet",
     "Site",
     "SiteAcrossReplicas",
@@ -26,3 +28,4 @@ from .density import *
 from .plotting import *
 from .simulation_records import ReplicaSet, SimulationRecord
 from .manifest import SimulationManifest
+from .discovery import discover_simulations, read_coordinate_export

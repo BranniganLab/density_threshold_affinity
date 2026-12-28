@@ -7,6 +7,7 @@ import tempfile
 from collections.abc import Iterable, Iterator
 from pathlib import Path
 
+from .discovery import discover_simulations
 from .simulation_records import SimulationRecord
 
 
@@ -65,6 +66,16 @@ class SimulationManifest:
                 raise TypeError("Expected a SimulationRecord.")
             self._records.setdefault(frozenset(record.files), record)
         return len(self) - before
+
+    def discover(
+        self, roots: str | Path | Iterable[str | Path], *, recursive: bool = True
+    ) -> int:
+        """Add valid exports under one or more roots and return the number added.
+
+        Search subdirectories unless recursive is False. Invalid bundles emit
+        warnings. Earlier records and user annotations survive repeat searches.
+        """
+        return self.add(discover_simulations(roots, recursive=recursive))
 
     def remove(self, record: SimulationRecord) -> None:
         """Forget a record without changing its files or external groups."""
