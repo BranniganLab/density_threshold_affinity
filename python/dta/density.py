@@ -10,7 +10,7 @@ from pathlib import Path
 from collections import namedtuple
 import numpy as np
 from dta.utils import validate_path, confirm_objs_are_equal, evenly_divided_quotient
-from dta.bin_logic import PolarBinGrid
+from dta.bin_logic import BinAssignments, PolarBinGrid
 from dta.simulation_data import SimulationData
 
 SysInfo = namedtuple('SysInfo', ['NL', 'NB', 'BoxArea', 'ExpBeadDensity', 'DrDtheta'])
@@ -47,7 +47,7 @@ def parse_tcl_dat_file(filepath: str | Path, bulk: bool) -> tuple[np.ndarray, Po
     assert (filepath.suffixes[-1] == '.dat') or (filepath.suffixes[-1] == '.out'), "You must provide the .dat or .out file output from VMD."
     if bulk:
         return np.loadtxt(filepath).astype(int).flatten(), None, None
-    unrolled_data = np.loadtxt(filepath, skiprows=1)
+    unrolled_data = np.loadtxt(filepath, skiprows=1, ndmin=2)
     system_info = _parse_system_info(np.loadtxt(filepath, comments=None, max_rows=1, delimiter=',', dtype=str))
     grid = _create_grid_from_dat_file(unrolled_data)
     counts = _package_counts(unrolled_data, grid)
@@ -200,6 +200,101 @@ def calculate_density_enrichment(density: np.ndarray, expected_density: float) -
     assert len(density.shape) == 2, "density must be a 2d array."
     assert isinstance(expected_density, (float, int)), "expected_density must be a scalar."
     return density / expected_density
+
+
+class DensityResult:
+    """Bead counts and density maps for one selection in one leaflet.
+
+    Parameters
+    ----------
+    data : SimulationData
+        Source trajectory with VMD leaflet assignments in user2.
+    assignments : BinAssignments
+        Bins calculated from this trajectory, possibly for a subset of atoms.
+    selection : ndarray or None
+        Boolean mask in exported atom order. Every selected atom must have
+        been assigned. Pass None to use all atoms in the assignments.
+    leaflet_id : int
+        1 for outer or 2 for inner.
+
+    Attributes
+    ----------
+    grid : PolarBinGrid
+        Geometry shared by counts and maps.
+    counts : ndarray
+        Counts in (frame, radial bin, angular bin) order.
+    expected_density : float
+        Whole-leaflet bead density in beads per square angstrom.
+    record, selection, leaflet_id
+        Source record, exported atom mask and leaflet ID. All three are
+        None for Tcl files, which do not reliably encode this information.
+    """
+
+    def __init__(self, data: SimulationData, assignments: BinAssignments,
+                 selection: np.ndarray | None, leaflet_id: Literal[1, 2]):
+        rows = assignments.atom_indices
+        frames, atoms = data.coordinates.shape[:2]
+        if (assignments.bin_ids.shape[0] != frames or np.any(rows >= atoms)
+                or ("user2" in data.user_fields and data.user_fields["user2"].shape != (frames, atoms))):
+            raise ValueError("Assignments must match the simulation frames and atom rows.")
+        if selection is None:
+            selection = np.zeros(atoms, dtype=bool)
+            selection[rows] = True
+        else:
+            selection = np.array(selection, copy=True)
+        expected = calculate_expected_density(data, leaflet_id, selection)
+        selected = selection[rows]
+        if np.count_nonzero(selected) != np.count_nonzero(selection):
+            raise ValueError("Assignments must cover every selected atom.")
+
+        sign = 1 if leaflet_id == 1 else -1
+        # Gather one frame at a time to avoid copying the full user2 trajectory.
+        membership = np.empty(assignments.bin_ids.shape, dtype=bool)
+        for frame, labels in enumerate(data.user_fields["user2"]):
+            membership[frame] = selected & (labels[rows] == sign)
+        counts = assignments.calculate_binned_counts(membership)
+        self._initialize(assignments.grid, counts, expected)
+        self.record = data.record
+        self.selection = selection
+        self.leaflet_id = leaflet_id
+
+    @classmethod
+    def from_dat_file(cls, filepath: str | Path) -> "DensityResult":
+        """Read polarDensityBin output. Averaged files supply a single count map."""
+        counts, grid, info = parse_tcl_dat_file(filepath, bulk=False)
+        result = cls.__new__(cls)
+        result._initialize(grid, counts, info.ExpBeadDensity)
+        result.record = result.selection = result.leaflet_id = None
+        return result
+
+    def _initialize(self, grid: PolarBinGrid, counts: np.ndarray, expected: float):
+        """Validate and store the observations shared by both input paths."""
+        if counts.ndim != 3 or not len(counts) or counts.shape[1:] != (grid.r.n_bins, grid.theta.n_bins):
+            raise ValueError("Expected at least one count map matching the grid.")
+        if not np.isfinite(counts).all() or np.any(counts < 0):
+            raise ValueError("Counts must be finite and nonnegative.")
+        if not np.isfinite(expected) or expected < 0:
+            raise ValueError("Expected density must be finite and nonnegative.")
+        self.grid = grid
+        self.counts = counts
+        self.expected_density = expected
+
+    @property
+    def mean_counts(self) -> np.ndarray:
+        """Time-averaged bead count in each bin."""
+        return self.counts.mean(axis=0)
+
+    @property
+    def density(self) -> np.ndarray:
+        """Time-averaged bead density in each bin in beads per square angstrom."""
+        return calculate_density(self.mean_counts, self.grid)
+
+    @property
+    def enrichment(self) -> np.ndarray:
+        """Density relative to the whole leaflet, defined for positive baselines."""
+        if self.expected_density == 0:
+            raise ValueError("Enrichment is undefined for zero expected density.")
+        return calculate_density_enrichment(self.density, self.expected_density)
 
 
 def aggregate_density_maps(
