@@ -8,8 +8,9 @@ Created on Mon Nov 11 09:44:53 2024.
 from typing import Literal
 from pathlib import Path
 from collections import namedtuple
+from collections.abc import Sequence
 import numpy as np
-from dta.utils import validate_path, confirm_objs_are_equal, evenly_divided_quotient
+from dta.utils import validate_path, evenly_divided_quotient
 from dta.bin_logic import BinAssignments, PolarBinGrid
 from dta.simulation_data import SimulationData
 
@@ -302,48 +303,57 @@ class DensityResult:
 
 
 def aggregate_density_maps(
-    file_paths: list[str | Path],
+    results: Sequence[DensityResult | str | Path] | None = None,
     *,
     quantity: Literal["enrichment", "density"] = "enrichment",
+    file_paths: list[str | Path] | None = None,
 ) -> tuple[np.ndarray, PolarBinGrid]:
-    """Average density or density enrichment maps across Tcl output files.
+    """Average maps with equal weight per replica, regardless of trajectory length.
 
     Parameters
     ----------
-    file_paths : list of str or Path
-        Paths to the per-replica averaged counts files.
+    results : sequence of DensityResult, str or Path
+        One result per replica on a common grid. Tcl count file paths are
+        loaded with DensityResult.from_dat_file.
     quantity : {"enrichment", "density"}, optional
-        Average bead densities directly for "density". For "enrichment",
-        divide each replica's density by its own expected bead density before
-        averaging. Defaults to "enrichment".
+        Average each replica's density over its own frames. For enrichment
+        (the default), divide each map by its own expected density before
+        averaging across replicas.
+    file_paths : list of str or Path, optional
+        Existing keyword for Tcl inputs. Supply either results or file_paths.
 
     Returns
     -------
     average_map : ndarray
         The mean map in [radius, angle] order.
     grid : PolarBinGrid
-        The common grid shared by the input files.
+        The common grid shared by the replicas.
     """
     if quantity not in ("enrichment", "density"):
         raise ValueError("quantity must be 'enrichment' or 'density'.")
-    if not isinstance(file_paths, list):
-        raise TypeError("file_paths must be a list.")
-    if not file_paths:
-        raise ValueError("file_paths cannot be empty.")
+    if file_paths is not None:
+        if results is not None:
+            raise TypeError("Supply either results or file_paths, not both.")
+        results = file_paths
+    if not isinstance(results, Sequence) or isinstance(results, (str, bytes)):
+        raise TypeError("Expected a sequence of DensityResult objects or Tcl paths.")
+    if not results:
+        raise ValueError("At least one density result is required.")
 
     maps = []
-    grids = []
-    for path in file_paths:
-        counts, grid, system_info = parse_tcl_dat_file(path, bulk=False)
-        density = calculate_density(counts.squeeze(axis=0), grid)
-        maps.append(
-            calculate_density_enrichment(density, system_info.ExpBeadDensity)
-            if quantity == "enrichment" else density
-        )
-        grids.append(grid)
+    grid = None
+    for result in results:
+        if isinstance(result, (str, Path)):
+            result = DensityResult.from_dat_file(result)
+        if not isinstance(result, DensityResult):
+            raise TypeError("Each replica must be a DensityResult or a Tcl path.")
+        if grid is None:
+            grid = result.grid
+        elif result.grid != grid:
+            raise ValueError("All replicas must use the same polar grid.")
+        maps.append(result.enrichment if quantity == "enrichment" else result.density)
 
-    confirm_objs_are_equal(grids)
-    return np.nanmean(np.stack(maps), axis=0), grids[0]
+    return np.nanmean(np.stack(maps), axis=0), grid
 
 
 # %%%%%%%%%%%%%%%%%%%%%%%%%%%%%  UTIL FUNCTIONS %%%%%%%%%%%%%%%%%%%%%%%%%%%%% #

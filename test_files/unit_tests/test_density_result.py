@@ -5,6 +5,7 @@ import pytest
 
 from dta import DensityResult, SimulationData, SimulationRecord
 from dta.bin_logic import BinAssignments, PolarBinGrid
+from dta.density import aggregate_density_maps
 
 
 @pytest.fixture
@@ -87,3 +88,42 @@ def test_invalid_counts(tmp_path, value):
                     f"0 2 180 0 {value}\n", encoding="utf-8")
     with pytest.raises(ValueError, match="Counts"):
         DensityResult.from_dat_file(path)
+
+
+def test_equal_replica_weight(trajectory, tmp_path):
+    """Average two frames and one frame equally after per-replica normalization."""
+    data, assignments = trajectory
+    first = DensityResult(data, assignments, None, 1)
+    path = tmp_path / "second.upp.dat"
+    path.write_text("NL: 2, NB: 2, Area: 100, Density: 0.02, Step: 2\n"
+                    "0 2 180 2 0\n", encoding="utf-8")
+    second = DensityResult.from_dat_file(path)
+    density, grid = aggregate_density_maps(results=[first, second], quantity="density")
+    enrichment, _ = aggregate_density_maps([first, second])
+    assert grid == assignments.grid
+    np.testing.assert_allclose(density, [[1.25, 0.25]] / grid.bin_areas)
+    np.testing.assert_allclose(enrichment, [[75, 25]] / grid.bin_areas)
+    legacy, _ = aggregate_density_maps(file_paths=[path])
+    np.testing.assert_allclose(legacy, second.enrichment)
+
+
+def test_aggregation_requires_same_geometry(trajectory):
+    """Equal array shapes cannot establish equal radial boundaries."""
+    data, assignments = trajectory
+    other = BinAssignments(PolarBinGrid(0, 4, 1, 2), data.coordinates, assignments.atom_indices)
+    with pytest.raises(ValueError, match="same polar grid"):
+        aggregate_density_maps([DensityResult(data, bins, None, 1) for bins in (assignments, other)])
+
+
+def test_invalid_aggregation_inputs():
+    """Reject empty, ambiguous and malformed inputs."""
+    with pytest.raises(ValueError, match="At least one"):
+        aggregate_density_maps([])
+    with pytest.raises(TypeError, match="either"):
+        aggregate_density_maps([], file_paths=[])
+    with pytest.raises(TypeError, match="sequence"):
+        aggregate_density_maps("rep1.dat")
+    with pytest.raises(TypeError, match="Each replica"):
+        aggregate_density_maps([None])
+    with pytest.raises(ValueError, match="quantity"):
+        aggregate_density_maps([], quantity="counts")
