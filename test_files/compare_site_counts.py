@@ -1,13 +1,12 @@
 """Compare the ELIC regression trajectory before and after coordinate export."""
 
-import csv
-import json
 import os
 from pathlib import Path
 
 import numpy as np
 import pytest
 
+from dta import load_simulation, read_coordinate_export
 from dta.Site import Site
 from dta.SymmetricSite import SymmetricSite
 from dta.bin_logic import BinAssignments
@@ -18,15 +17,11 @@ from dta.density import parse_tcl_dat_file
 def exported_trajectory():
     """Read the exported CDL1 coordinates and locate the leaflet channel by name."""
     root = Path(os.environ["DTA_TEST_BUNDLE"])
-    meta = json.loads((root / "coordinate_export.json").read_text(encoding="utf-8"))
-    files = meta["files"]
-    with (root / files["frame_properties"]).open(newline="", encoding="utf-8") as stream:
-        frames = [int(row["frame"]) for row in csv.DictReader(stream)]
-    assert frames == list(range(11))  # config_for_regr_test.tcl uses frames 0 through 10.
-    xyz = np.fromfile(root / files["coordinates"], dtype=meta["dtype"]).reshape(meta["shape"])
-    user = np.fromfile(root / files["user_fields"], dtype=meta["dtype"]).reshape(meta["user_shape"])
-    assert xyz.shape[:2] == user.shape[:2] == (len(frames), meta["n_atoms"])
-    return xyz, user[:, :, meta["user_fields"].index("user2")]
+    record = read_coordinate_export(root / "coordinate_export.json")
+    data = load_simulation(record)
+    np.testing.assert_array_equal(data.frame_indices, np.arange(11))
+    assert np.all(data.atom_properties["resname"] == "CDL1")
+    return data.coordinates, data.user_fields["user2"]
 
 
 @pytest.mark.parametrize("suffix, leaflet_id, sign", [("upp", 1, 1), ("low", 2, -1)])
