@@ -11,6 +11,7 @@ from collections import namedtuple
 import numpy as np
 from dta.utils import validate_path, confirm_objs_are_equal, evenly_divided_quotient
 from dta.bin_logic import PolarBinGrid
+from dta.simulation_data import SimulationData
 
 SysInfo = namedtuple('SysInfo', ['NL', 'NB', 'BoxArea', 'ExpBeadDensity', 'DrDtheta'])
 
@@ -100,6 +101,52 @@ def load_replica_counts(
         counts, _, _ = parse_tcl_dat_file(fname, bulk=False)
         replica_counts_list.append(counts)
     return replica_counts_list
+
+
+def calculate_expected_density(
+    data: SimulationData,
+    leaflet_id: Literal[1, 2],
+    selection: np.ndarray | None = None,
+) -> float:
+    """Estimate whole-leaflet bead density in beads per square angstrom.
+
+    Parameters
+    ----------
+    data : SimulationData
+        Export with polarDensityBin leaflet assignments in user2. The final
+        exported frame must contain assignments for the full bead selection.
+    leaflet_id : int
+        1 for outer (user2 = +1), 2 for inner (user2 = -1).
+    selection : ndarray, optional
+        Boolean mask over exported atoms, before leaflet or radial filtering.
+        Defaults to all exported atoms.
+
+    Returns
+    -------
+    float
+        Final leaflet bead count divided by the product of mean box lengths
+        a and b. Matching Tcl requires exporting the final analysis frame and
+        the same frames used for its box averages.
+    """
+    if leaflet_id not in (1, 2):
+        raise ValueError("Expected leaflet_id 1 (outer) or 2 (inner).")
+    if "user2" not in data.user_fields:
+        raise ValueError("Expected leaflet assignments in the exported user2 field.")
+    leaflets = data.user_fields["user2"][-1]
+    if selection is not None:
+        selection = np.asarray(selection)
+        if selection.dtype.kind != "b" or selection.shape != leaflets.shape:
+            raise ValueError("Expected one boolean per exported atom.")
+        leaflets = leaflets[selection]
+    if not np.all((leaflets == 1) | (leaflets == -1)):
+        raise ValueError("Every selected bead needs a final-frame user2 value of +1 or -1.")
+
+    lengths = data.box_lengths[:, :2]
+    if not np.all(np.isfinite(lengths) & (lengths > 0)):
+        raise ValueError("Expected positive finite box lengths a and b.")
+    a, b = lengths.mean(axis=0, dtype=np.float64)
+    sign = 1 if leaflet_id == 1 else -1
+    return float(np.count_nonzero(leaflets == sign) / (a * b))
 
 
 def calculate_density(avg_counts: np.ndarray, grid: PolarBinGrid) -> np.ndarray:
