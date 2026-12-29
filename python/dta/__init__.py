@@ -8,6 +8,8 @@ from ._version import __version__
 
 __all__ = ["__version__",
     "SimulationRecord",
+    "SimulationData",
+    "load_simulation",
     "SimulationManifest",
     "discover_simulations",
     "read_coordinate_export",
@@ -29,3 +31,4 @@ from .plotting import *
 from .simulation_records import ReplicaSet, SimulationRecord
 from .manifest import SimulationManifest
 from .discovery import discover_simulations, read_coordinate_export
+from .simulation_data import SimulationData, load_simulation

@@ -28,6 +28,14 @@ def read_coordinate_export(path: str | Path) -> SimulationRecord:
     ValueError and inaccessible files raise OSError.
     """
     path = Path(path).absolute()
+    data, paths = _read_export(path)
+    return SimulationRecord(data["directory_name"], [path, *paths.values()], contents=data)
+
+
+def _read_export(
+    path: Path, columns: dict[str, dict[str, list[str]]] | None = None
+) -> tuple[dict, dict[str, Path]]:
+    """Validate an export and optionally collect CSV columns during the scan."""
     root = path.parent.resolve()
     if path.is_symlink() or not path.is_file():
         raise ValueError("Expected a regular export descriptor")
@@ -46,13 +54,13 @@ def read_coordinate_export(path: str | Path) -> SimulationRecord:
         paths[role] = member
 
     counts, names = _read_export_tables(
-        paths, data["n_atoms"], data["n_frames"], data["first"], data["stride"]
+        paths, data["n_atoms"], data["n_frames"], data["first"], data["stride"], columns
     )
     data["directory_name"] = root.name
     data["resnames"] = sorted(counts)
     data["residue_counts"] = counts
     data["atom_names"] = names
-    return SimulationRecord(root.name, [path, *paths.values()], contents=data)
+    return data, paths
 
 
 def _read_export_descriptor(path: Path) -> tuple[dict, dict[str, int]]:
@@ -106,7 +114,8 @@ def _read_export_descriptor(path: Path) -> tuple[dict, dict[str, int]]:
 
 
 def _read_export_tables(
-    paths: dict[str, Path], atoms: int, frames: int, first: int, stride: int
+    paths: dict[str, Path], atoms: int, frames: int, first: int, stride: int,
+    tables: dict[str, dict[str, list[str]]] | None = None,
 ) -> tuple[dict[str, int], dict[str, list[str]]]:
     """Check both tables and summarize the exported residues in one pass."""
     residues: dict[str, set[int]] = {}
@@ -126,6 +135,8 @@ def _read_export_tables(
             missing = set(columns.split()) - set(header)
             if missing or len(set(header)) != len(header):
                 raise ValueError(f"Missing or duplicate columns in {role}: {header}")
+            if tables is not None:
+                table = tables[role] = {name: [] for name in header}
             index = header.index(column)
             if role == "atom_properties":
                 residue_index = header.index("residue")
@@ -154,6 +165,9 @@ def _read_export_tables(
                         finite = False
                     if not finite:
                         raise ValueError(f"Invalid box length at frame {row[index]}")
+                if tables is not None:
+                    for name, value in zip(header, row):
+                        table[name].append(value)
             if count != expected:
                 raise ValueError(f"Expected {expected} rows in {role}, found {count}")
     return (

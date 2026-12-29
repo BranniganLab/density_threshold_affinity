@@ -81,3 +81,36 @@ Export details live in `record.contents`. User annotations live in
 the first record and its annotations for each complete set of file paths.
 Rediscovery does not refresh the properties of a previously registered run.
 Filtering does not assign replica membership.
+
+## Load coordinates for analysis
+
+Choose a record from the inventory, including one restored from a saved
+manifest. The loader reads the atom and frame tables and maps the binary
+files read-only. Keep the bundle on disk while using the arrays.
+
+```python
+from dta import load_simulation
+from dta.bin_logic import BinAssignments, PolarBinGrid
+
+data = load_simulation(inventory.records[0])
+atoms = data.atom_properties
+headgroups = (atoms["resname"] == "POPC") & (atoms["name"] == "PO4")
+
+grid = PolarBinGrid(r_min=0, r_max=50, n_r=10, n_theta=90)
+assigned = BinAssignments(grid, data.coordinates)
+counts = assigned.calculate_binned_counts(headgroups)
+heights = assigned.calculate_binned_mean(data.coordinates[:, :, 2], headgroups)
+```
+
+- Coordinates have shape `(frames, atoms, 3)` in Å. Atom properties use the
+  same row order. Use row positions for indexing. The `index` column stores
+  original VMD atom numbers, which can have gaps after an export selection.
+- `data.frame_indices` holds loaded VMD frame numbers. Each corresponding
+  row of `data.box_lengths` contains a, b and c in Å.
+- `data.user_fields` maps each exported name to a `(frames, atoms)` array.
+  It is empty when no fields were exported. If VMD assigned leaflet signs
+  to `user2`, use `headgroups & (data.user_fields["user2"] == -1)` to select
+  inner-leaflet headgroups. The loader assigns no meaning to these values.
+- `data.record` retains the original label and annotations. The loader
+  checks the current files and layout again. If a bundle was replaced,
+  inspect it with `read_coordinate_export()` before updating your inventory.

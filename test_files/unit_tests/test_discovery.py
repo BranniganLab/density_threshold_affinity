@@ -2,12 +2,15 @@
 
 import json
 
+import numpy as np
 import pytest
 
 from dta import (
     ReplicaSet,
+    SimulationData,
     SimulationManifest,
     discover_simulations,
+    load_simulation,
     read_coordinate_export,
 )
 
@@ -284,3 +287,105 @@ def test_invalid_user_fields(tmp_path, fields):
     path.write_text(json.dumps(data))
     with pytest.raises(ValueError, match="user_fields"):
         read_coordinate_export(path)
+
+
+def test_load_simulation(tmp_path):
+    """Keep original identifiers, CSV quoting and row order after a manifest move."""
+    root = tmp_path / "data"
+    path = make_export(root / "run")
+    xyz = np.arange(12, dtype="<f4").reshape(2, 2, 3)
+    xyz.tofile(path.parent / "xyz.bin")
+    (path.parent / "frames.csv").write_text("c,frame,b,a\n30,1,20,10\n31,3,21,11\n")
+    inventory = SimulationManifest()
+    inventory.discover(root)
+    inventory.records[0].name = "Open 1"
+    inventory.records[0].metadata["protein"] = "ELIC"
+    inventory.save(root / "inventory.json")
+    moved = root.rename(tmp_path / "moved")
+    record = SimulationManifest.load(moved / "inventory.json").records[0]
+
+    data = load_simulation(record)
+    assert isinstance(data, SimulationData)
+    assert data.record is record
+    assert data.record.name == "Open 1" and data.record.metadata["protein"] == "ELIC"
+    assert isinstance(data.coordinates, np.memmap)
+    assert not data.coordinates.flags.writeable
+    np.testing.assert_array_equal(data.coordinates, xyz)
+    np.testing.assert_array_equal(data.frame_indices, [1, 3])
+    np.testing.assert_array_equal(data.box_lengths, [[10, 20, 30], [11, 21, 31]])
+    assert data.user_fields == {}
+    atoms = data.atom_properties
+    np.testing.assert_array_equal(atoms["segname"], ["A,1", "B"])
+    np.testing.assert_array_equal(atoms["index"], [1, 2])
+    np.testing.assert_array_equal(atoms["resid"], [1, 2])
+    np.testing.assert_array_equal(atoms["residue"], [0, 1])
+    assert atoms["fragment"].dtype.kind == "i"
+    assert atoms["mass"].dtype.kind == atoms["occupancy"].dtype.kind == "f"
+    np.testing.assert_array_equal(data.coordinates[:, atoms["name"] == "PO4"], xyz[:, :1])
+
+
+@pytest.mark.parametrize("fields", [["user3"], ["user2", "user4"]])
+def test_load_named_fields(tmp_path, fields):
+    """Read retained channels by name even when earlier fields were omitted."""
+    path = make_export(tmp_path / "run", user=True)
+    meta = json.loads(path.read_text())
+    meta.update(user_fields=fields, user_shape=[2, 2, len(fields)])
+    path.write_text(json.dumps(meta))
+    values = np.arange(4 * len(fields), dtype="<f4").reshape(meta["user_shape"])
+    values.tofile(path.parent / "values.bin")
+    data = load_simulation(read_coordinate_export(path))
+    assert list(data.user_fields) == fields
+    for i, name in enumerate(fields):
+        assert not data.user_fields[name].flags.writeable
+        np.testing.assert_array_equal(data.user_fields[name], values[:, :, i])
+
+
+def test_load_revalidates_files(tmp_path):
+    """Catch a truncated binary and a replacement bundle with a different layout."""
+    path = make_export(tmp_path / "run")
+    record = read_coordinate_export(path)
+    (path.parent / "xyz.bin").write_bytes(b"short")
+    with pytest.raises(ValueError, match="byte count"):
+        load_simulation(record)
+
+    meta = json.loads(path.read_text())
+    meta["files"]["coordinates"] = "other.bin"
+    path.write_text(json.dumps(meta))
+    (path.parent / "other.bin").write_bytes(bytes(48))
+    with pytest.raises(ValueError, match="changed since discovery"):
+        load_simulation(record)
+
+
+def test_load_invalid_atom_property(tmp_path):
+    """Reject malformed numeric atom data with the offending column name."""
+    path = make_export(tmp_path / "run")
+    atoms = path.parent / "atoms.csv"
+    atoms.write_text(atoms.read_text().replace(",72,", ",bad,"))
+    with pytest.raises(ValueError, match="mass"):
+        load_simulation(read_coordinate_export(path))
+
+
+@pytest.mark.parametrize("before, after", [
+    ("PO4", "NC3"),
+    ("PC", "PE"),
+    ("2,2,1,1", "2,2,0,1"),
+])
+def test_load_changed_atom_summary(tmp_path, before, after):
+    """Reject changed bead names, residue names or distinct residue counts."""
+    path = make_export(tmp_path / "run")
+    atoms = path.parent / "atoms.csv"
+    original = atoms.read_text().replace("CL", "PC")
+    atoms.write_text(original)
+    record = read_coordinate_export(path)
+    atoms.write_text(original.replace(before, after))
+    with pytest.raises(ValueError, match="changed since discovery"):
+        load_simulation(record)
+
+
+def test_load_renumbered_residue(tmp_path):
+    """Renumbering a residue can leave every cached summary unchanged."""
+    path = make_export(tmp_path / "run")
+    record = read_coordinate_export(path)
+    atoms = path.parent / "atoms.csv"
+    atoms.write_text(atoms.read_text().replace("2,2,1,1", "2,2,7,1"))
+    np.testing.assert_array_equal(load_simulation(record).atom_properties["residue"], [0, 7])
