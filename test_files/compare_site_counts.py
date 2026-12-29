@@ -10,7 +10,7 @@ from dta import load_simulation, read_coordinate_export
 from dta.Site import Site
 from dta.SymmetricSite import SymmetricSite
 from dta.bin_logic import BinAssignments
-from dta.density import calculate_expected_density, parse_tcl_dat_file
+from dta.density import DensityResult, parse_tcl_dat_file
 
 
 @pytest.fixture(scope="module")
@@ -30,14 +30,21 @@ def test_site_counts(exported_trajectory, suffix, leaflet_id, sign):
     data = exported_trajectory
     user2 = data.user_fields["user2"]
     output = Path(__file__).parent / "MD_files" / "rep1" / "test_vals"
-    original, grid, info = parse_tcl_dat_file(output / f"regr_test.{suffix}.dat", bulk=False)
+    path = output / f"regr_test.{suffix}.dat"
+    reference = DensityResult.from_dat_file(path)
+    original, grid, info = parse_tcl_dat_file(path, bulk=False)
     # Tcl counts the whole leaflet at end_frame, even with Rmax filtering enabled.
     assert np.count_nonzero(user2[-1] == sign) == info.NB
-    density = calculate_expected_density(data, leaflet_id)
-    assert round(density, 5) == info.ExpBeadDensity
 
     # Recompute bins from XYZ. Only leaflet membership comes from VMD.
-    calculated = BinAssignments(grid, data.coordinates).calculate_binned_counts(user2 == sign)
+    assignments = BinAssignments(grid, data.coordinates)
+    result = DensityResult(data, assignments, None, leaflet_id)
+    calculated = result.counts
+    assert round(result.expected_density, 5) == reference.expected_density
+    np.testing.assert_allclose(result.density, reference.density)
+    # Tcl writes the expected density to five decimal places.
+    np.testing.assert_allclose(result.enrichment, reference.enrichment,
+                               rtol=0.000005 / result.expected_density)
 
     # Use the M1-M4 bins from python_regr_test.py at each of the five subunits.
     base = Site("M1-M4", grid, leaflet_id, temperature=320)

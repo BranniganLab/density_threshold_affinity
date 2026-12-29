@@ -76,16 +76,25 @@ the same bead selection for the map and the whole-leaflet estimate.
 Here `data` is a loaded simulation with all POPC beads of interest.
 
 ```python
-from dta.density import calculate_expected_density, calculate_density_enrichment
+from dta import DensityResult
 
 atoms = data.atom_properties
 po4 = (atoms["resname"] == "POPC") & (atoms["name"] == "PO4")
-expected = calculate_expected_density(data, leaflet_id=1, selection=po4)
 assigned = BinAssignments(grid, data.coordinates)
-counts = assigned.calculate_binned_counts(po4 & (data.user_fields["user2"] == 1))
-density = calculate_density(counts.mean(axis=0), grid)
-enrichment = calculate_density_enrichment(density, expected)
+result = DensityResult(data, assigned, selection=po4, leaflet_id=1)
+counts = result.counts
+density = result.density
+enrichment = result.enrichment
 ```
+
+Supply the mask in exported atom order, even for reordered assignments.
+Pass `selection=None` to include all assigned atoms. The result keeps the
+record, selection and leaflet ID without retaining the trajectory or assignments.
+
+For existing Tcl output, use `DensityResult.from_dat_file("rep1.upp.dat")`.
+An averaged file provides one map and cannot recover per-frame counts.
+The record, selection and leaflet ID are unavailable for this input.
+Zero expected density permits density maps but makes enrichment undefined.
 
 Leaflet ID 1 selects outer beads (+1 in `user2`), and ID 2 selects inner
 beads (-1). Include all relevant beads across the membrane in the export.

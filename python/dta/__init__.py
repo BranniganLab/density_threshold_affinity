@@ -9,6 +9,7 @@ from ._version import __version__
 __all__ = ["__version__",
     "SimulationRecord",
     "SimulationData",
+    "DensityResult",
     "load_simulation",
     "SimulationManifest",
     "discover_simulations",
