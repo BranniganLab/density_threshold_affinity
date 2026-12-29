@@ -41,9 +41,9 @@ class SimulationData:
 def load_simulation(record: SimulationRecord) -> SimulationData:
     """Load a discovered coordinate export, including records restored from a manifest.
 
-    Recheck the bundle on disk before mapping its binaries. A changed file set
-    or layout raises ValueError so cached descriptions cannot silently refer
-    to different data. Keep the bundle available while using the mapped arrays.
+    Before mapping the binaries, raise ValueError if the file set, layout
+    or cached atom summaries have changed. Edits that preserve these checks
+    can go undetected. Keep the bundle available while using the mapped arrays.
     """
     if not isinstance(record, SimulationRecord):
         raise TypeError("Expected a SimulationRecord.")
@@ -53,9 +53,12 @@ def load_simulation(record: SimulationRecord) -> SimulationData:
     descriptor = record.files[0]
     tables = {}
     data, paths = _read_export(descriptor, tables)
-    layout = ("files", "shape", "first", "last", "stride", "user_fields")
+    checked_keys = (
+        "files", "shape", "first", "last", "stride", "user_fields",
+        "resnames", "residue_counts", "atom_names",
+    )
     if set(paths.values()) != set(record.files[1:]) or any(
-        data.get(key) != record.contents.get(key) for key in layout
+        data.get(key) != record.contents.get(key) for key in checked_keys
     ):
         raise ValueError("Coordinate export changed since discovery. Rediscover the bundle.")
 

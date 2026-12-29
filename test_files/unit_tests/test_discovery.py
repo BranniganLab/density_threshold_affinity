@@ -363,3 +363,29 @@ def test_load_invalid_atom_property(tmp_path):
     atoms.write_text(atoms.read_text().replace(",72,", ",bad,"))
     with pytest.raises(ValueError, match="mass"):
         load_simulation(read_coordinate_export(path))
+
+
+@pytest.mark.parametrize("before, after", [
+    ("PO4", "NC3"),
+    ("PC", "PE"),
+    ("2,2,1,1", "2,2,0,1"),
+])
+def test_load_changed_atom_summary(tmp_path, before, after):
+    """Reject changed bead names, residue names or distinct residue counts."""
+    path = make_export(tmp_path / "run")
+    atoms = path.parent / "atoms.csv"
+    original = atoms.read_text().replace("CL", "PC")
+    atoms.write_text(original)
+    record = read_coordinate_export(path)
+    atoms.write_text(original.replace(before, after))
+    with pytest.raises(ValueError, match="changed since discovery"):
+        load_simulation(record)
+
+
+def test_load_renumbered_residue(tmp_path):
+    """Renumbering a residue can leave every cached summary unchanged."""
+    path = make_export(tmp_path / "run")
+    record = read_coordinate_export(path)
+    atoms = path.parent / "atoms.csv"
+    atoms.write_text(atoms.read_text().replace("2,2,1,1", "2,2,7,1"))
+    np.testing.assert_array_equal(load_simulation(record).atom_properties["residue"], [0, 7])
