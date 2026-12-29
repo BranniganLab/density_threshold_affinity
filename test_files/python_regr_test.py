@@ -10,7 +10,9 @@ import pytest
 from pathlib import Path
 
 from dta.density import parse_tcl_dat_file, aggregate_density_maps, load_replica_counts
-from dta.Site import Site
+from dta.Site import Site, SiteOccupancy
+from dta.density import DensityResult
+from dta.utils import aggregate_site_counts_histograms, calculate_dG, calculate_hist_mode
 from dta.SymmetricSite import SymmetricSite
 from dta.SiteAcrossReplicas import SiteAcrossReplicas
 
@@ -47,6 +49,41 @@ def test_if_delta_G_matches():
     site = analyze_sample_outputs()
     assert round(site.dG, 2) == -1.45, "Delta G value no longer matches!"
     assert round(site.dG_std, 2) == 0.07, "Standard deviation no longer matches!"
+
+
+def test_occupancy_reproduces_legacy_affinity():
+    """Compare each subunit, each replica and the final pooled affinity without rounding."""
+    legacy = analyze_sample_outputs()
+    root = Path(__file__).parent / "sample_tcl_outputs"
+    bulk, _, _ = parse_tcl_dat_file(root / "PC_CL_bulk" / "CL_counts_96.out", bulk=True)
+    all_occupancies = []
+    replica_energies = []
+
+    def pooled_affinity(occupancies):
+        histogram = aggregate_site_counts_histograms(occupancies)
+        reference = occupancies[0].bulk_counts_histogram
+        peak = calculate_hist_mode(reference)
+        return calculate_dG(histogram, peak, 320) - calculate_dG(reference, peak, 320)
+
+    for index, replica in enumerate(legacy, start=1):
+        result = DensityResult.from_dat_file(root / "PC_CL" / f"rep{index}" / "CL.low.dat")
+        occupancies = []
+        for original in replica:
+            definition = Site(original.name, original.grid, original.leaflet_id)
+            definition.bin_coords = original.bin_coords
+            occupancy = SiteOccupancy(definition, result, temperature=320)
+            occupancy.update_bulk_counts_histogram(bulk)
+            np.testing.assert_array_equal(occupancy.site_counts_histogram, original.site_counts_histogram)
+            np.testing.assert_array_equal(occupancy.bulk_counts_histogram, original.bulk_counts_histogram)
+            assert occupancy.n_peak == original.n_peak
+            assert occupancy.dG == original.dG
+            occupancies.append(occupancy)
+        replica_energies.append(pooled_affinity(occupancies))
+        assert replica_energies[-1] == replica.dG
+        all_occupancies.extend(occupancies)
+
+    assert pooled_affinity(all_occupancies) == legacy.dG
+    assert np.std(replica_energies, ddof=1) == legacy.dG_std
 
 
 @pytest.mark.xfail(strict=True)

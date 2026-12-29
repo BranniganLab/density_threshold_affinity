@@ -123,3 +123,32 @@ density, grid = aggregate_density_maps(results, quantity="density")
 Each replica contributes one time-averaged map, even when trajectory
 lengths differ. Enrichment uses each replica's own expected density before
 averaging. You can also supply Tcl count file paths directly.
+
+## Measure occupancy for multiple selections
+
+Define the site once. Use one frame-resolved density result per selection
+and supply the corresponding bulk counts separately.
+
+```python
+from dta import Site, SiteOccupancy
+
+site = Site("M1-M4", grid, leaflet_id=1)
+site.bin_coords = [(5, 13), (5, 14), (6, 14)]
+
+chol = SiteOccupancy(site, chol_density, temperature=320)
+cdl = SiteOccupancy(site, cdl_density, temperature=320)
+chol.update_bulk_counts_histogram(chol_bulk_counts)
+cdl.update_bulk_counts_histogram(cdl_bulk_counts)
+print(chol.dG, cdl.dG)
+```
+
+Each occupancy keeps the site bins as they were when measured. Editing
+`site.bin_coords` affects subsequent measurements only. Use
+`site_counts_over_time` for the bead count on each frame. Counts and
+histograms need no temperature. Calculating ΔG in kcal/mol requires a
+temperature in kelvin and a matching bulk count distribution.
+
+For Tcl input, supply the frame-resolved file for the site's leaflet.
+Averaged files lose the count distribution, and the reader cannot check
+leaflet identity for Tcl files. The original histogram methods on `Site`
+remain available for existing analyses.
