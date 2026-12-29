@@ -21,7 +21,7 @@ def calculate_dG(counts_histogram, n_peak, temperature):
     Parameters
     ----------
     counts_histogram : np.ndarray
-        The site or bulk counts histogram attribute of a Site.
+        The site or bulk histogram of a SiteOccupancy.
     n_peak : int
         The mode of the bulk counts histogram.
     temperature : float
@@ -48,7 +48,7 @@ def calculate_P_unocc(counts_histogram, n_peak):
     Parameters
     ----------
     counts_histogram : np.ndarray
-        The site or bulk counts histogram attribute of a Site.
+        The site or bulk histogram of a SiteOccupancy.
     n_peak : int
         The mode of the bulk counts histogram.
 
@@ -187,12 +187,12 @@ def remove_vals_that_match_substring(input_text, substring):
 
 def aggregate_site_counts_histograms(site_list):
     """
-    Cycle through all the sites and add their counts histograms together.
+    Pool observed counts across subunits or replicas.
 
     Parameters
     ----------
     site_list : list
-        List of Sites.
+        Sequence of occupancy measurements.
 
     Returns
     -------
@@ -202,7 +202,7 @@ def aggregate_site_counts_histograms(site_list):
     """
     hist_lengths = []
     for site in site_list:
-        assert site.site_counts_histogram is not None, "One or more sites do not have counts associated. Please use update_counts_histogram() and try again."
+        assert site.site_counts_histogram is not None, "One or more sites do not have counts associated. Supply SiteOccupancy measurements."
         hist_length = site.site_counts_histogram.shape[0]
         hist_lengths.append(hist_length)
     max_len = max(hist_lengths)
@@ -218,13 +218,13 @@ def aggregate_site_counts_histograms(site_list):
 
 def check_bulk_counts_histogram(site_list):
     """
-    Cycle through each Site and make sure the bulk_counts_histograms all match.\
+    Check each occupancy and make sure the bulk_counts_histograms all match.\
     Return one of them.
 
     Parameters
     ----------
     site_list : list
-        List of Sites.
+        Sequence of occupancy measurements.
 
     Returns
     -------

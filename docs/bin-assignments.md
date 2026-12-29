@@ -150,5 +150,29 @@ temperature in kelvin and a matching bulk count distribution.
 
 For Tcl input, supply the frame-resolved file for the site's leaflet.
 Averaged files lose the count distribution, and the reader cannot check
-leaflet identity for Tcl files. The original histogram methods on `Site`
-remain available for existing analyses.
+leaflet identity for Tcl files.
+
+## Migrating existing site analyses
+
+`Site` and `SymmetricSite` now describe geometry only. Move the temperature
+from the site constructor to the measurement. Replace calls to
+`site.update_site_counts_histogram(counts)` with
+`occupancy = SiteOccupancy(site, counts, temperature=320)`. Read histograms,
+`n_peak` and `dG` from the occupancy and pass bulk counts to that object.
+A raw count array uses (frame, radial bin, angular bin) order. Prefer
+`DensityResult` when available so the grid and known leaflet can be checked.
+
+```python
+from dta import SymmetricSite, SiteAcrossReplicas
+
+rotations = SymmetricSite(symmetry=5, base_site=site)
+one_replica = SiteOccupancy(rotations, chol_density, temperature=320)
+all_replicas = SiteAcrossReplicas(chol_results, rotations, temperature=320)
+all_replicas.update_bulk_counts_histogram(chol_bulk_counts)
+```
+
+Use `rotations.sites` for the regions and `one_replica.occupancies` for
+their measurements. Each subunit retains its own frame counts. The pooled
+histogram combines their observations. For `all_replicas`, each entry in
+`occupancies` represents one replica and can have a different number of
+frames. The standard deviation uses one affinity per replica.

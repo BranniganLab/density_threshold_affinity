@@ -47,7 +47,7 @@ def test_site_counts(exported_trajectory, suffix, leaflet_id, sign):
                                rtol=0.000005 / result.expected_density)
 
     # Use the M1-M4 bins from python_regr_test.py at each of the five subunits.
-    base = Site("M1-M4", grid, leaflet_id, temperature=320)
+    base = Site("M1-M4", grid, leaflet_id)
     base.bin_coords = [(5, t) for t in range(13, 24)] + [(6, t) for t in range(18, 24)]
     for site in SymmetricSite(symmetry=5, base_site=base):
         r, theta = zip(*site.bin_coords)
