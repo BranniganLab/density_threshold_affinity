@@ -68,3 +68,32 @@ fine = PolarBinGrid(0, 60, 60, 144)
 refined = BinAssignments(fine, xyz, assigned.atom_indices)
 fine_counts = refined.calculate_binned_counts(selected)
 ```
+
+## Estimate expected bead density from VMD leaflet assignments
+
+When the export includes leaflet assignments from `polarDensityBin`, use
+the same bead selection for the map and the whole-leaflet estimate.
+Here `data` is a loaded simulation with all POPC beads of interest.
+
+```python
+from dta.density import calculate_expected_density, calculate_density_enrichment
+
+atoms = data.atom_properties
+po4 = (atoms["resname"] == "POPC") & (atoms["name"] == "PO4")
+expected = calculate_expected_density(data, leaflet_id=1, selection=po4)
+assigned = BinAssignments(grid, data.coordinates)
+counts = assigned.calculate_binned_counts(po4 & (data.user_fields["user2"] == 1))
+density = calculate_density(counts.mean(axis=0), grid)
+enrichment = calculate_density_enrichment(density, expected)
+```
+
+Leaflet ID 1 selects outer beads (+1 in `user2`), and ID 2 selects inner
+beads (-1). Include all relevant beads across the membrane in the export.
+The estimate uses the last exported frame's leaflet population and the
+product of the mean box lengths a and b across exported frames. It uses
+the full box area, including the protein footprint.
+
+Tcl assigns the whole selection at its final analysis frame and averages
+box lengths over all loaded frames. For matching results, use that frame
+as the last exported frame and include the same frames for the box averages.
+Earlier frames may have unassigned beads outside the analysis grid.

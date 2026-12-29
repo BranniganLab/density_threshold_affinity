@@ -10,7 +10,7 @@ from dta import load_simulation, read_coordinate_export
 from dta.Site import Site
 from dta.SymmetricSite import SymmetricSite
 from dta.bin_logic import BinAssignments
-from dta.density import parse_tcl_dat_file
+from dta.density import calculate_expected_density, parse_tcl_dat_file
 
 
 @pytest.fixture(scope="module")
@@ -21,17 +21,23 @@ def exported_trajectory():
     data = load_simulation(record)
     np.testing.assert_array_equal(data.frame_indices, np.arange(11))
     assert np.all(data.atom_properties["resname"] == "CDL1")
-    return data.coordinates, data.user_fields["user2"]
+    return data
 
 
 @pytest.mark.parametrize("suffix, leaflet_id, sign", [("upp", 1, 1), ("low", 2, -1)])
 def test_site_counts(exported_trajectory, suffix, leaflet_id, sign):
     """Require exact agreement for every frame, symmetric site and grid bin."""
-    xyz, user2 = exported_trajectory
+    data = exported_trajectory
+    user2 = data.user_fields["user2"]
     output = Path(__file__).parent / "MD_files" / "rep1" / "test_vals"
-    original, grid, _ = parse_tcl_dat_file(output / f"regr_test.{suffix}.dat", bulk=False)
+    original, grid, info = parse_tcl_dat_file(output / f"regr_test.{suffix}.dat", bulk=False)
+    # Tcl counts the whole leaflet at end_frame, even with Rmax filtering enabled.
+    assert np.count_nonzero(user2[-1] == sign) == info.NB
+    density = calculate_expected_density(data, leaflet_id)
+    assert round(density, 5) == info.ExpBeadDensity
+
     # Recompute bins from XYZ. Only leaflet membership comes from VMD.
-    calculated = BinAssignments(grid, xyz).calculate_binned_counts(user2 == sign)
+    calculated = BinAssignments(grid, data.coordinates).calculate_binned_counts(user2 == sign)
 
     # Use the M1-M4 bins from python_regr_test.py at each of the five subunits.
     base = Site("M1-M4", grid, leaflet_id, temperature=320)
