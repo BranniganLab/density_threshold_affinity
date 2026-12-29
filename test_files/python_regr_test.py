@@ -9,7 +9,7 @@ import numpy as np
 import pytest
 from pathlib import Path
 
-from dta.density import parse_tcl_dat_file, aggregate_density_maps, load_replica_counts
+from dta.density import DensityResult, parse_tcl_dat_file, aggregate_density_maps, load_replica_counts
 from dta.Site import Site
 from dta.SymmetricSite import SymmetricSite
 from dta.SiteAcrossReplicas import SiteAcrossReplicas
@@ -58,6 +58,25 @@ def test_occupancy_reproduces_legacy_affinity():
     assert [rep.dG for rep in ensemble] == [-1.4985813670468, -1.395274879077134]
     for replica, energies in zip(ensemble, expected, strict=True):
         assert [item.dG for item in replica.occupancies] == energies
+
+
+def test_density_results_match_raw_counts():
+    """Check all frame counts and both distributions through the public replica API."""
+    reference = analyze_sample_outputs()
+    root = Path(__file__).parent / "sample_tcl_outputs"
+    results = [DensityResult.from_dat_file(root / "PC_CL" / rep / "CL.low.dat")
+               for rep in ("rep1", "rep2")]
+    measured = SiteAcrossReplicas(results, reference.base_site, temperature=320)
+    bulk, _, _ = parse_tcl_dat_file(root / "PC_CL_bulk" / "CL_counts_96.out", bulk=True)
+    measured.update_bulk_counts_histogram(bulk)
+
+    for actual, expected in zip(measured, reference, strict=True):
+        for subunit, original in zip(actual.occupancies, expected.occupancies, strict=True):
+            np.testing.assert_array_equal(subunit.site_counts_over_time, original.site_counts_over_time)
+            np.testing.assert_array_equal(subunit.site_counts_histogram, original.site_counts_histogram)
+            np.testing.assert_array_equal(subunit.bulk_counts_histogram, original.bulk_counts_histogram)
+    assert measured.dG == reference.dG
+    assert measured.dG_std == reference.dG_std
 
 
 @pytest.mark.xfail(strict=True)
