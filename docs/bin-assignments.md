@@ -106,3 +106,20 @@ Tcl assigns the whole selection at its final analysis frame and averages
 box lengths over all loaded frames. For matching results, use that frame
 as the last exported frame and include the same frames for the box averages.
 Earlier frames may have unassigned beads outside the analysis grid.
+
+## Average maps across replicas
+
+Choose one result per replica for the same bead selection and leaflet.
+All results must use the same grid. For example, given two replicas:
+
+```python
+from dta.density import aggregate_density_maps
+
+results = [rep1_result, rep2_result]
+enrichment, grid = aggregate_density_maps(results)
+density, grid = aggregate_density_maps(results, quantity="density")
+```
+
+Each replica contributes one time-averaged map, even when trajectory
+lengths differ. Enrichment uses each replica's own expected density before
+averaging. You can also supply Tcl count file paths directly.
