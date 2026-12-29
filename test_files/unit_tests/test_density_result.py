@@ -60,6 +60,17 @@ def test_subset_and_empty_leaflet(trajectory):
     np.testing.assert_array_equal(inner.counts, result.counts)
 
 
+def test_rounded_tcl_density(tmp_path):
+    """Preserve counts and explain header precision when enrichment is requested."""
+    path = tmp_path / "rare.upp.dat"
+    path.write_text("NL: 1, NB: 1, Area: 250000, Density: 0.00000/A^2, Step: 2\n"
+                    "0 2 180 1 0\n", encoding="utf-8")
+    result = DensityResult.from_dat_file(path)
+    assert result.density[0, 0] > 0
+    with pytest.raises(ValueError, match="five decimal places.*rounded to zero"):
+        _ = result.enrichment
+
+
 def test_incomplete_assignments(trajectory):
     """Do not normalize by beads absent from the assignment set."""
     data, assignments = trajectory

@@ -293,7 +293,11 @@ class DensityResult:
     def enrichment(self) -> np.ndarray:
         """Density relative to the whole leaflet, defined for positive baselines."""
         if self.expected_density == 0:
-            raise ValueError("Enrichment is undefined for zero expected density.")
+            message = "Enrichment is undefined for zero expected density."
+            if self.record is None and self.counts.any():
+                message += (" Tcl writes expected density to five decimal places,"
+                            " so a positive value may have rounded to zero.")
+            raise ValueError(message)
         return calculate_density_enrichment(self.density, self.expected_density)
 
 
