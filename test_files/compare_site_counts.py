@@ -24,6 +24,15 @@ def exported_trajectory():
     return data
 
 
+def test_cardiolipin_identity(exported_trajectory):
+    """Group the 27 beads of each ELIC cardiolipin despite split VMD residues."""
+    data = exported_trajectory
+    assert len(data.molecule_keys) == 95
+    np.testing.assert_array_equal(np.bincount(data.molecule_indices), np.full(95, 27))
+    assert data.molecule_keys[0] == ("CDL1", 1221)
+    assert data.molecule_keys[-1] == ("CDL1", 2227)
+
+
 @pytest.mark.parametrize("suffix, leaflet_id, sign", [("upp", 1, 1), ("low", 2, -1)])
 def test_site_counts(exported_trajectory, suffix, leaflet_id, sign):
     """Require exact agreement for every frame, symmetric site and grid bin."""

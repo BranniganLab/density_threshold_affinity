@@ -23,12 +23,26 @@ Pass all reduction inputs in assigned column order.
 
 ## Change the selection without reassigning bins
 
-Suppose `names` and `lipid_ids` give a bead name and stable parent molecule
-ID for each exported atom. Supply `outer` as a boolean array per frame and
-atom, derived from the leaflet membership of each parent lipid. Molecule
-identification and leaflet sorting are separate steps.
+For a loaded simulation `data`, each distinct `(resname, resid)` pair gets
+one integer index in order of first appearance. For example, POPC 12 and
+CHOL 12 are different molecules. All beads of POPC 12 share one index,
+even if VMD gave them different `residue` values. Only use this grouping
+when each pair identifies a single molecule across all exported segments.
+
+The first lookup builds the mapping for the entire export. Selecting beads
+later preserves their parent indices. The numbers are local to this export.
+To look up the parent of the first exported bead:
 
 ```python
+lipid_ids = data.molecule_indices
+resname, resid = data.molecule_keys[lipid_ids[0]]
+```
+
+For assignments made from `xyz = data.coordinates`, supply `outer` as a
+boolean array per frame and exported atom for outer-leaflet membership.
+
+```python
+names = data.atom_properties["name"]
 rows = assigned.atom_indices
 po4 = names[rows] == "PO4"
 selected = outer[:, rows] & po4
