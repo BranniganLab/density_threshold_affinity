@@ -6,7 +6,7 @@ from pathlib import Path
 import numpy as np
 import pytest
 
-from dta import load_simulation, read_coordinate_export
+from dta import LeafletAssignments, load_simulation, read_coordinate_export
 from dta.Site import Site, SiteOccupancy
 from dta.SymmetricSite import SymmetricSite
 from dta.bin_logic import BinAssignments
@@ -103,3 +103,31 @@ def test_site_counts(exported_trajectory, suffix, leaflet_id, sign):
         assert groups == {}
 
     np.testing.assert_array_equal(calculated, original, err_msg=f"{suffix} bin counts")
+
+
+def test_python_leaflet_sorters():
+    """Compare all four rules to VMD, then reproduce both maps without user fields."""
+    root = Path(os.environ["DTA_TEST_BUNDLE"] + "-leaflets")
+    data = load_simulation(read_coordinate_export(root / "coordinate_export.json"))
+    target = data.atom_properties["resname"] == "CDL1"
+    names = data.atom_properties["name"]
+    reference = data.user_fields
+    data.user_fields = {}
+    local = LeafletAssignments.from_local_midplane(data, target, radius=200)
+    cases = [
+        ("user", LeafletAssignments.from_orientation(data, target, head=names == "GL0", tail=names == "GL11")),
+        ("user3", LeafletAssignments.from_orientation(data, target)),
+        ("user4", LeafletAssignments.from_height(data, target, reference=names == "PO4")),
+        ("user2", local),
+    ]
+    for field, sorted_lipids in cases:
+        cols = np.searchsorted(sorted_lipids.molecule_indices, data.molecule_indices[target])
+        np.testing.assert_array_equal(sorted_lipids.labels[:, cols], reference[field][:, target], err_msg=field)
+
+    output = Path(__file__).parent / "MD_files" / "rep1" / "test_vals"
+    for suffix, leaflet_id in [("upp", 1), ("low", 2)]:
+        expected = DensityResult.from_dat_file(output / f"regr_test.{suffix}.dat")
+        assigned = BinAssignments(expected.grid, data.coordinates, np.flatnonzero(target))
+        actual = DensityResult(data, assigned, target, leaflet_id, leaflets=local)
+        np.testing.assert_array_equal(actual.counts, expected.counts)
+        assert round(actual.expected_density, 5) == expected.expected_density

@@ -6,6 +6,31 @@ if {[info exists ::env(DTA_TEST_BUNDLE)]} {
 }
 
 
+# Save full-selection VMD results separately from the restricted binning test.
+# Arguments:
+#   target   Lipids to sort, including their head and tail beads.
+#   output   Directory for the regression-only export.
+# Results:
+#   One user channel per sorter, plus the reference beads needed by Python.
+proc export_leaflet_reference {target output} {
+    global params
+    set params(leaflet_sorter_2_reference_sel) "name PO4"
+    set lipids [atomselect top $target]
+    for {set frame 0} {$frame <= $params(end_frame)} {incr frame} {
+        $lipids frame $frame
+        foreach algorithm {0 1 2 3} field {user user3 user4 user2} {
+            set params(leaflet_sorting_algorithm) $algorithm
+            frame_leaflet_assignment $target "name GL0" "name GL11" $frame $frame
+            if {$field ne "user2"} {
+                $lipids set $field [$lipids get user2]
+            }
+        }
+    }
+    $lipids delete
+    exportCoordinates [molinfo top] "($target) or name PO4 GL1 GL2 AM1 AM2" $output \
+        -first 0 -last $params(end_frame) -user_fields on
+}
+
 proc load_and_run_test {trajpath groname xtcname config home} {
 	cd $trajpath
 	mol new $groname
@@ -20,6 +45,7 @@ proc load_and_run_test {trajpath groname xtcname config home} {
 		exportCoordinates [molinfo top] [lindex $params(atomsels) 0] $::env(DTA_TEST_BUNDLE) \
 			-first $params(start_frame) -last $params(end_frame) -stride $params(dt) \
 			-user_fields on
+		export_leaflet_reference [lindex $params(atomsels) 0] "$::env(DTA_TEST_BUNDLE)-leaflets"
 		puts "Coordinate export succeeded"
 	}
 	mol delete top

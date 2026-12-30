@@ -6,6 +6,7 @@ from dta.utils import calculate_hist_mode, calculate_hist_mean, calculate_dG, ag
 from dta.bin_logic import PolarBinGrid, BinAddress, BinAssignments
 from dta.simulation_data import SimulationData
 from dta.density import DensityResult
+from dta.leaflets import leaflet_source
 from dta.visitor_poses import VisitorPoses, extract_visitor_poses
 
 
@@ -331,7 +332,7 @@ class SiteOccupancy(_OccupancyStatistics):
         self.grid = site.grid
         self.leaflet_id = site.leaflet_id
         self.bin_coords = site.bin_coords
-        self.record = self.selection = self.expected_density = None
+        self.record = self.selection = self.expected_density = self.leaflets = None
         self.visitor_pairs = None
         self.unique_visitors = None
         if isinstance(density_result, DensityResult):
@@ -339,6 +340,7 @@ class SiteOccupancy(_OccupancyStatistics):
                 raise ValueError("Site and density result must use the same grid.")
             if density_result.leaflet_id not in (None, site.leaflet_id):
                 raise ValueError("Site and density result must use the same leaflet.")
+            self.leaflets = density_result.leaflets
             self.record = density_result.record
             if density_result.selection is not None:
                 self.selection = density_result.selection.copy()
@@ -377,7 +379,7 @@ class SiteOccupancy(_OccupancyStatistics):
         Parameters
         ----------
         data : SimulationData
-            The original export, including per-frame user2 leaflet labels.
+            The original export. Python leaflet assignments are reused when supplied.
         assignments : BinAssignments
             Bins for that trajectory covering every selected bead.
 
@@ -393,9 +395,6 @@ class SiteOccupancy(_OccupancyStatistics):
             raise ValueError("Use the same simulation and grid as the occupancy.")
         rows = assignments.atom_indices
         frames, atoms = data.coordinates.shape[:2]
-        labels = data.user_fields.get("user2")
-        if labels is None or labels.shape != (frames, atoms):
-            raise ValueError("Expected user2 leaflet labels for every frame and atom.")
         sites = self.occupancies or (self,)
         if (data.frame_indices.shape != (frames,) or assignments.bin_ids.shape[0] != frames
                 or len(sites[0].site_counts_over_time) != frames):
@@ -406,6 +405,8 @@ class SiteOccupancy(_OccupancyStatistics):
         if columns.size != np.count_nonzero(self.selection):
             raise ValueError("Assignments must cover every selected atom.")
         rows = rows[columns]
+        labels, atom_columns = leaflet_source(data, self.leaflets, self.selection)
+        label_columns = atom_columns[rows]
         molecules = data.molecule_indices[rows]
         sign = 1 if self.leaflet_id == 1 else -1
 
@@ -418,7 +419,7 @@ class SiteOccupancy(_OccupancyStatistics):
         observations = [[] for _ in sites]
         for frame, ids in enumerate(assignments.bin_ids):
             membership = owner[ids[columns]]
-            inside = (membership >= 0) & (labels[frame, rows] == sign)
+            inside = (membership >= 0) & (labels[frame, label_columns] == sign)
             subunits = membership[inside]
             visitors = molecules[inside]
             for index, site in enumerate(sites):
