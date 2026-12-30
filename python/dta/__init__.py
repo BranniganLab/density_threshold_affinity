@@ -17,6 +17,7 @@ __all__ = ["__version__",
     "ReplicaSet",
     "Site",
     "SiteOccupancy",
+    "VisitorPoses",
     "SiteAcrossReplicas",
     "SymmetricSite",
     "utils",
@@ -25,6 +26,7 @@ __all__ = ["__version__",
 
 
 from .Site import *
+from .visitor_poses import VisitorPoses
 from .SiteAcrossReplicas import *
 from .SymmetricSite import *
 from .utils import *

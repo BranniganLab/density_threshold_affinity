@@ -3,8 +3,10 @@ from __future__ import annotations
 from typing import TYPE_CHECKING, Literal
 import numpy as np
 from dta.utils import calculate_hist_mode, calculate_hist_mean, calculate_dG, aggregate_site_counts_histograms
-from dta.bin_logic import PolarBinGrid, BinAddress
+from dta.bin_logic import PolarBinGrid, BinAddress, BinAssignments
+from dta.simulation_data import SimulationData
 from dta.density import DensityResult
+from dta.visitor_poses import VisitorPoses, extract_visitor_poses
 
 
 if TYPE_CHECKING:
@@ -308,6 +310,12 @@ class SiteOccupancy(_OccupancyStatistics):
     record, selection, expected_density
         Simulation, selected beads and baseline when available. Supply bulk
         counts separately with update_bulk_counts_histogram.
+    visitor_pairs : ndarray or None
+        After identify_visitors, one (VMD frame number, molecule index) row
+        per molecule present per frame. None until tracking is requested.
+    unique_visitors : tuple or None
+        Distinct (resname, resid) keys across all frames. For symmetric sites
+        both visitor attributes are tuples in subunit order.
     """
 
     def __init__(self, site: Site | SymmetricSite, density_result: DensityResult | np.ndarray,
@@ -324,6 +332,8 @@ class SiteOccupancy(_OccupancyStatistics):
         self.leaflet_id = site.leaflet_id
         self.bin_coords = site.bin_coords
         self.record = self.selection = self.expected_density = None
+        self.visitor_pairs = None
+        self.unique_visitors = None
         if isinstance(density_result, DensityResult):
             if site.grid != density_result.grid:
                 raise ValueError("Site and density result must use the same grid.")
@@ -355,3 +365,97 @@ class SiteOccupancy(_OccupancyStatistics):
         self.site_counts_over_time = selected.sum(axis=1)
         self.site_counts_over_time.setflags(write=False)
         self._site_counts_histogram = np.bincount(self.site_counts_over_time)
+
+    def identify_visitors(self, data: SimulationData, assignments: BinAssignments) -> None:
+        """Record molecular membership using the original density inputs.
+
+        A molecule visits a site on a frame if any selected bead in the
+        measured leaflet occupies a site bin. Count the molecule once per
+        frame and subunit, even if its beads span several bins. Re-entry
+        produces additional frame observations but no new unique visitor.
+
+        Parameters
+        ----------
+        data : SimulationData
+            The original export, including per-frame user2 leaflet labels.
+        assignments : BinAssignments
+            Bins for that trajectory covering every selected bead.
+
+        Raises
+        ------
+        ValueError
+            If the occupancy lacks coordinate provenance, the inputs are
+            incompatible, or they do not reproduce the measured bead counts.
+        """
+        if self.record is None or self.selection is None:
+            raise ValueError("Visitor tracking requires a coordinate-based DensityResult.")
+        if data.record.files != self.record.files or assignments.grid != self.grid:
+            raise ValueError("Use the same simulation and grid as the occupancy.")
+        rows = assignments.atom_indices
+        frames, atoms = data.coordinates.shape[:2]
+        labels = data.user_fields.get("user2")
+        if labels is None or labels.shape != (frames, atoms):
+            raise ValueError("Expected user2 leaflet labels for every frame and atom.")
+        sites = self.occupancies or (self,)
+        if (data.frame_indices.shape != (frames,) or assignments.bin_ids.shape[0] != frames
+                or len(sites[0].site_counts_over_time) != frames):
+            raise ValueError("Frame counts must match the occupancy.")
+        if self.selection.shape != (atoms,) or np.any(rows >= atoms):
+            raise ValueError("Atom rows must match the occupancy.")
+        columns = np.flatnonzero(self.selection[rows])
+        if columns.size != np.count_nonzero(self.selection):
+            raise ValueError("Assignments must cover every selected atom.")
+        rows = rows[columns]
+        molecules = data.molecule_indices[rows]
+        sign = 1 if self.leaflet_id == 1 else -1
+
+        # Symmetric sites are disjoint. The last entry maps out-of-grid ID -1
+        # to no site, so each frame needs only one pass over selected beads.
+        owner = np.full(self.grid.n_bins + 1, -1, dtype=np.intp)
+        for index, site in enumerate(sites):
+            owner[[self.grid.bin_id(address) for address in site.bin_coords]] = index
+
+        observations = [[] for _ in sites]
+        for frame, ids in enumerate(assignments.bin_ids):
+            membership = owner[ids[columns]]
+            inside = (membership >= 0) & (labels[frame, rows] == sign)
+            subunits = membership[inside]
+            visitors = molecules[inside]
+            for index, site in enumerate(sites):
+                hits = visitors[subunits == index]
+                if hits.size != site.site_counts_over_time[frame]:
+                    raise ValueError(f"Visitor inputs disagree with bead counts at frame {data.frame_indices[frame]}.")
+                if hits.size:
+                    unique = np.unique(hits)
+                    numbers = np.full(unique.size, data.frame_indices[frame], dtype=np.int64)
+                    observations[index].append(np.column_stack((numbers, unique)))
+
+        # Publish only after every frame agrees with the original measurement.
+        for site, blocks in zip(sites, observations, strict=True):
+            pairs = np.concatenate(blocks) if blocks else np.empty((0, 2), dtype=np.int64)
+            pairs.setflags(write=False)
+            site.visitor_pairs = pairs
+            site.unique_visitors = tuple(data.molecule_keys[i] for i in np.unique(pairs[:, 1]))
+        if self.occupancies:
+            self.visitor_pairs = tuple(site.visitor_pairs for site in sites)
+            self.unique_visitors = tuple(site.unique_visitors for site in sites)
+
+    def get_visitor_coordinates(self, data: SimulationData,
+                                selection: np.ndarray | None = None) -> dict[str, VisitorPoses]:
+        """Extract one pose per observed molecule and frame, grouped by resname.
+
+        Call identify_visitors first. By default, retrieve every exported bead
+        of each visitor, including beads outside the site. An optional boolean
+        mask in exported atom order restricts only the coordinates retrieved.
+        Molecules with no selected beads are omitted. An empty site returns {}.
+
+        For symmetric sites, poses follow subunit order, then visitor_pairs
+        order within each subunit. Use VisitorPoses.aligned_coordinates to
+        bring them into a common orientation before clustering.
+        """
+        sites = self.occupancies or (self,)
+        if any(site.visitor_pairs is None for site in sites):
+            raise RuntimeError("Call identify_visitors before extracting coordinates.")
+        if data.record.files != self.record.files:
+            raise ValueError("Use the same simulation as the occupancy.")
+        return extract_visitor_poses(data, tuple(site.visitor_pairs for site in sites), selection)
