@@ -1,95 +1,32 @@
-#!/usr/bin/env python3
-# -*- coding: utf-8 -*-
-"""
-Created on Thu Nov 14 13:51:00 2024.
-
-@author: js2746
-"""
+"""Reusable site geometry and selection-specific occupancy measurements."""
 from __future__ import annotations
-from typing import Literal
+from typing import TYPE_CHECKING, Literal
 import numpy as np
-from dta.utils import calculate_hist_mode, calculate_hist_mean, calculate_dG
+from dta.utils import calculate_hist_mode, calculate_hist_mean, calculate_dG, aggregate_site_counts_histograms
 from dta.bin_logic import PolarBinGrid, BinAddress
+from dta.density import DensityResult
+
+
+if TYPE_CHECKING:
+    from dta.SymmetricSite import SymmetricSite
 
 
 class Site:
-    """
-    The basic class for a binding site on/in a protein/inclusion. User defines \
-    Site with bin coordinates. Multiple symmetric Sites can be combined with \
-    Symmetric_Site class. One Site (or Symmetric_Site) across multiple replicas \
-    can be combined in Site_Across_Replicas class.
+    """A named region on a polar grid in the outer (1) or inner (2) leaflet.
 
-    Attributes
-    ----------
-    name : str
-        The name of this Site. e.g. "Binding site 1," "Left anterior cleft," or \
-        something else descriptive.
-    grid : PolarBinGrid
-        Contains lattice information.
-    leaflet_id : int
-        If 1, outer leaflet. If 2, inner leaflet.
-    temperature : float
-        The temperature of your system in K.
-
-    Settable Properties
-    -------------------
-    bin_coords : frozenset of BinAddress
-        The bins that belong to this site in (r, theta) format. e.g. \
-        {(2, 10), (2, 11), (2, 12)} would correspond to the 11th, 12th, and \
-        13th theta bins in the 3rd radial bin from the origin. Bin coordinates \
-        are zero-indexed by convention.
-
-    Calculated Properties
-    ---------------------
-    site_counts_histogram : numpy ndarray
-        One-dimensional ndarray where the histogrammed ligand bead counts are \
-        stored. e.g. [12, 5, 0, 0, 1, 0] would correspond to 12 frames having \
-        zero beads in the Site, 5 frames having one bead in the Site, 0 frames \
-        having 2, 3, or 5 beads in the site, and 1 frame having 4 beads in the \
-        Site.
-    bulk_counts_histogram : numpy ndarray
-        One-dimensional ndarray where the histogrammed ligand bead counts are \
-        stored. e.g. [12, 5, 0, 0, 1, 0] would correspond to 12 frames having \
-        zero beads in the bulk patch, 5 frames having one bead in the patch, 0 \
-        frames having 2, 3, or 5 beads in the patch, and 1 frame having 4 beads\
-        in the patch.
-    n_peak : int
-        The mode of the bulk histogram. Indicates the cut-off for P_unocc.
-    dG : float
-        The binding affinity of the lipid for the Site, in kcal/mol.
+    Assign bin_coords to define the region. Reuse the same definition for
+    different selections by creating a SiteOccupancy for each measurement.
     """
 
-    def __init__(self, name: str, grid: PolarBinGrid, leaflet_id: Literal[1, 2], temperature: float):
-        """
-        Create a Site object.
-
-        Parameters
-        ----------
-        name : str
-            The name of this Site. e.g. "Binding site 1," \
-            "Left anterior cleft," or something else descriptive.
-        grid : PolarBinGrid
-            Contains lattice information.
-        leaflet_id : int
-            If 1, outer leaflet. If 2, inner leaflet.
-        temperature : float
-            The temperature of your system in K.
-        """
+    def __init__(self, name: str, grid: PolarBinGrid, leaflet_id: Literal[1, 2]):
         self.name = name
         if not isinstance(grid, PolarBinGrid):
             raise TypeError("grid must be a PolarBinGrid object.")
         self.grid = grid
         if leaflet_id not in [1, 2]:
             raise ValueError("leaflet_id must be 1 or 2 (1 for outer leaflet or 2 for inner leaflet)")
-        if not np.isfinite(temperature):
-            raise ValueError("temperature must be finite.")
-        if temperature <= 0:
-            raise ValueError("temperature must be positive.")
         self.leaflet_id = leaflet_id
-        self.temperature = temperature
         self._bin_coords = None
-        self._site_counts_histogram = None
-        self._bulk_counts_histogram = None
 
     @property
     def bin_coords(self) -> frozenset[BinAddress] | None:
@@ -153,144 +90,107 @@ class Site:
                 )
             validated.add(address)
 
-        new_bin_coords = frozenset(validated)
+        self._bin_coords = frozenset(validated)
 
-        if new_bin_coords != self._bin_coords:
-            self._bin_coords = new_bin_coords
-            self._site_counts_histogram = None
-            self._bulk_counts_histogram = None
+    def copy(self, new_name: str) -> Site:
+        """Return a copy of this site under a new name."""
+        copy = Site(new_name, self.grid, self.leaflet_id)
+        if self.bin_coords is not None:
+            copy.bin_coords = self.bin_coords
+        return copy
+
+    def calculate_geometric_area(self) -> float:
+        """
+        Calculate the geometric area of the site.
+
+        Returns
+        -------
+        float
+            The geometric area of the site in square Angstroms.
+
+        """
+        area = 0.0
+        for bin_address in self.bin_coords:
+            area += self.grid.calc_bin_area(bin_address)
+        return area
+
+
+class _OccupancyStatistics:
+    """Statistics shared by individual measurements and pooled observations."""
+
+    def __init__(self, temperature: float | None):
+        if temperature is not None:
+            if not np.isfinite(temperature):
+                raise ValueError("temperature must be finite.")
+            if temperature <= 0:
+                raise ValueError("temperature must be positive.")
+        self.temperature = temperature
+        self._occupancies = ()
+        self._bulk_counts_histogram = None
+        self._site_counts_histogram = None
+
+    @property
+    def occupancies(self) -> tuple[SiteOccupancy, ...]:
+        """Subunit or replica measurements in order, empty for a single site."""
+        return self._occupancies
 
     @property
     def site_counts_histogram(self) -> np.ndarray:
-        """
-        Tell me the current counts, in histogram form, for the Site.
-
-        Returns
-        -------
-        site_counts_histogram : numpy ndarray
-            One-dimensional ndarray where the histogrammed ligand bead counts \
-            are stored. e.g. [12, 5, 0, 0, 1, 0] would correspond to 12 frames \
-            having zero beads in the Site, 5 frames having one bead in the \
-            Site, 0 frames having 2, 3, or 5 beads in the site, and 1 frame \
-            having 4 beads in the Site.
-
-        """
+        """Frequency of each bead count, pooling observations across members."""
+        if self.occupancies:
+            return aggregate_site_counts_histograms(self.occupancies)
         return self._site_counts_histogram
 
     @property
-    def bulk_counts_histogram(self) -> np.ndarray:
-        """
-        Tell me the current counts, in histogram form, for the Site.
-
-        Returns
-        -------
-        bulk_counts_histogram : numpy ndarray
-            One-dimensional ndarray where the histogrammed ligand bead counts \
-            are stored. e.g. [12, 5, 0, 0, 1, 0] would correspond to 12 frames \
-            having zero beads in the bulk patch, 5 frames having one bead in \
-            the patch, 0 frames having 2, 3, or 5 beads in the patch, and 1 \
-            frame having 4 beads in the patch.
-
-        """
-        return self._bulk_counts_histogram
+    def bulk_counts_histogram(self) -> np.ndarray | None:
+        """Reference distribution shared by all members, without pooling copies."""
+        if not self.occupancies:
+            return self._bulk_counts_histogram
+        reference = self.occupancies[0].bulk_counts_histogram
+        if any(not np.array_equal(item.bulk_counts_histogram, reference)
+               for item in self.occupancies[1:]):
+            raise ValueError("All occupancies must use the same bulk histogram.")
+        return reference
 
     @property
-    def n_peak(self) -> float:
-        """
-        Tell me what the n_peak is.
-
-        Returns
-        -------
-        int
-            The mode of the bulk distribution in a patch of membrane that has \
-            equal accessible area to the site.
-
-        """
-        if self._bulk_counts_histogram is None:
+    def n_peak(self) -> int:
+        """Mode of the reference distribution."""
+        if self.bulk_counts_histogram is None:
             raise AttributeError("You need to update the bulk counts histogram first.")
         return calculate_hist_mode(self.bulk_counts_histogram)
 
     @property
     def dG(self) -> float:
-        """
-        Calculate the binding affinity of the lipid for this Site, including \
-        the bulk correction factor dG_ref.
-
-        Returns
-        -------
-        float
-            The total binding affinity, in kcal/mol.
-
-        """
-        if self.site_counts_histogram is None:
-            raise RuntimeError("You need to update the site counts histogram before calculating dG.")
+        """Binding affinity in kcal/mol, corrected by the bulk reference."""
         if self.bulk_counts_histogram is None:
             raise RuntimeError("You need to update the bulk counts histogram before calculating dG.")
-        n_peak = self.n_peak
-        if n_peak is None:
-            raise RuntimeError("n_peak is missing.")
-        dG_site = calculate_dG(self.site_counts_histogram, n_peak, self.temperature)
-        dG_ref = calculate_dG(self.bulk_counts_histogram, n_peak, self.temperature)
-        return dG_site - dG_ref
+        if self.temperature is None:
+            raise RuntimeError("A temperature in K is required to calculate dG.")
+        peak = self.n_peak
+        site = calculate_dG(self.site_counts_histogram, peak, self.temperature)
+        bulk = calculate_dG(self.bulk_counts_histogram, peak, self.temperature)
+        return site - bulk
 
-    def copy(self, new_name: str) -> Site:
-        """Return a copy of this site with empty histograms."""
-        copy = Site(new_name, self.grid, self.leaflet_id, self.temperature)
-        if self.bin_coords is not None:
-            copy.bin_coords = self.bin_coords
-        return copy
-
-    def update_site_counts_histogram(self, counts_data: np.ndarray) -> None:
-        """
-        Assign ligand bead counts to Site attribute "site_counts_histogram".
-
-        Parameters
-        ----------
-        counts_data : np.ndarray
-            The 3D ndarray containing binned site counts.
-
-        Returns
-        -------
-        None.
-
-        """
-        if self.bin_coords is None:
-            raise RuntimeError(
-                "Cannot update the site counts histogram before bin_coords "
-                "have been defined."
-            )
-        counts_data = self._validate_counts_data(counts_data=counts_data, expected_ndim=3)
-        if counts_data.shape[-2:] != (self.grid.r.n_bins, self.grid.theta.n_bins):
-            raise ValueError(f"""
-            counts_data is the wrong shape for this lattice.
-            {counts_data.shape} != {(self.grid.r.n_bins, self.grid.theta.n_bins)}
-            """)
-        site_counts = self._fetch_site_counts(counts_data)
-        site_hist = np.bincount(site_counts)
-        self._site_counts_histogram = site_hist
+    @property
+    def dG_std(self) -> float:
+        """Sample standard deviation across immediate subunits or replicas."""
+        if not self.occupancies:
+            raise ValueError("A single site has no subunit or replica distribution.")
+        return np.std([item.dG for item in self.occupancies], ddof=1)
 
     def update_bulk_counts_histogram(self, counts_data: np.ndarray) -> None:
-        """
-        Assign ligand bead counts to Site attribute "bulk_counts_histogram".
+        """Set the same bulk reference for every constituent measurement."""
+        if self.occupancies:
+            for item in self.occupancies:
+                item.update_bulk_counts_histogram(counts_data)
+        else:
+            counts = self._validate_counts_data(counts_data, expected_ndim=1)
+            self._bulk_counts_histogram = np.bincount(counts)
 
-        Parameters
-        ----------
-        counts_data : ndarray
-            The 1D nddarray containing bulk counts.
-
-        Returns
-        -------
-        None.
-
-        """
-        if self.bin_coords is None:
-            raise RuntimeError(
-                "Cannot update the bulk counts histogram before bin_coords "
-                "have been defined."
-            )
-        counts_data = self._validate_counts_data(counts_data=counts_data, expected_ndim=1)
-        bulk_hist = np.bincount(counts_data)
-        self._bulk_counts_histogram = bulk_hist
+    def predict_accessible_area(self, bulk_area: float, mode: bool = True) -> float:
+        """Scale the bulk area by the ratio of site and bulk modes or means."""
+        statistic = calculate_hist_mode if mode else calculate_hist_mean
+        return bulk_area * (statistic(self.site_counts_histogram) / statistic(self.bulk_counts_histogram))
 
     @staticmethod
     def _validate_counts_data(
@@ -317,8 +217,8 @@ class Site:
         ----------
         counts_data : numpy.ndarray
             Frame-resolved count data to validate. Bulk counts are expected to
-            be one-dimensional, while spatially binned site counts are
-            expected to be three-dimensional.
+            be one-dimensional. Site counts can cover selected bins (2D)
+            or a complete polar grid (3D).
         expected_ndim : int
             Number of dimensions required by the calling method.
 
@@ -385,73 +285,73 @@ class Site:
 
         return counts_data.astype(np.intp)
 
-    def calculate_geometric_area(self) -> float:
-        """
-        Calculate the geometric area of the site.
 
-        Returns
-        -------
-        float
-            The geometric area of the site in square Angstroms.
+class SiteOccupancy(_OccupancyStatistics):
+    """Measure one bead selection in a snapshot of a site or symmetric sites.
 
-        """
-        area = 0.0
-        for bin_address in self.bin_coords:
-            area += self.grid.calc_bin_area(bin_address)
-        return area
+    Parameters
+    ----------
+    site : Site or SymmetricSite
+        Defined bins. Later edits to the definition leave measurements intact.
+    density_result : DensityResult or ndarray
+        Frame-resolved counts on the same grid and leaflet. Raw counts must
+        have shape (frames, radial bins, angular bins) and carry no provenance.
+    temperature : float, optional
+        Temperature in kelvin, required for dG only.
 
-    def predict_accessible_area(self, bulk_area: float, mode: bool = True) -> float:
-        """
-        Predict the accessible area of the site. A reasonable method is to \
-        multiply the area of the bulk patch you just analyzed by the ratio of\
-        the means (or modes) for the site distribution and the bulk \
-        distribution. This will put you in the ballpark of the bulk patch area.
+    Attributes
+    ----------
+    site_counts_over_time : ndarray or tuple of ndarray
+        Counts by frame, kept separate for each symmetric subunit.
+    occupancies : tuple of SiteOccupancy
+        Individual subunit observations in rotation order for symmetric sites.
+    record, selection, expected_density
+        Simulation, selected beads and baseline when available. Supply bulk
+        counts separately with update_bulk_counts_histogram.
+    """
 
-        Parameters
-        ----------
-        bulk_area : float
-            The area of the bulk patch previously analyzed in square Angstroms.
-        mode : boolean
-            If True, use the site and bulk modes rather than the means. Default\
-            is True. If False, use means (untested feature).
+    def __init__(self, site: Site | SymmetricSite, density_result: DensityResult | np.ndarray,
+                 *, temperature: float | None = None):
+        from dta.SymmetricSite import SymmetricSite
 
-        Returns
-        -------
-        predicted_accessible_area : float
-            The area of the bulk patch you should analyze next to try and more\
-            closely match the site distribution. Units are square Angstroms.
-
-        """
-        if mode:
-            site = calculate_hist_mode(self.site_counts_histogram)
-            bulk = calculate_hist_mode(self.bulk_counts_histogram)
+        if not isinstance(site, (Site, SymmetricSite)):
+            raise TypeError("Expected a Site or SymmetricSite.")
+        if not site.bin_coords:
+            raise ValueError("Define site bin_coords before measuring occupancy.")
+        super().__init__(temperature)
+        self.name = site.name
+        self.grid = site.grid
+        self.leaflet_id = site.leaflet_id
+        self.bin_coords = site.bin_coords
+        self.record = self.selection = self.expected_density = None
+        if isinstance(density_result, DensityResult):
+            if site.grid != density_result.grid:
+                raise ValueError("Site and density result must use the same grid.")
+            if density_result.leaflet_id not in (None, site.leaflet_id):
+                raise ValueError("Site and density result must use the same leaflet.")
+            self.record = density_result.record
+            if density_result.selection is not None:
+                self.selection = density_result.selection.copy()
+                self.selection.setflags(write=False)
+            self.expected_density = density_result.expected_density
+            counts = density_result.counts
         else:
-            site = calculate_hist_mean(self.site_counts_histogram)
-            bulk = calculate_hist_mean(self.bulk_counts_histogram)
-        predicted_accessible_area = bulk_area * (site / bulk)
-        return predicted_accessible_area
+            counts = density_result
 
-    def _fetch_site_counts(self, binned_counts: np.ndarray) -> np.ndarray[int]:
-        """
-        Create a 2D array where each row is a different bin within the site \
-        and each column is a frame in the trajectory. Then sum over all the \
-        rows to get site counts over time.
+        if isinstance(site, SymmetricSite):
+            self._occupancies = tuple(SiteOccupancy(member, density_result, temperature=temperature)
+                                      for member in site)
+            self.site_counts_over_time = tuple(item.site_counts_over_time for item in self.occupancies)
+            return
 
-        Parameters
-        ----------
-        binned_counts : ndarray
-            3D ndarray containing the binned counts from polarDensityBin.tcl
-
-        Returns
-        -------
-        site_counts : ndarray
-            1D ndarray containing the site counts for each frame of the \
-            trajectory.
-
-        """
-        stack = np.zeros(binned_counts.shape[0])
-        for bin_tuple in self.bin_coords:
-            r_bin, theta_bin = bin_tuple
-            stack = np.vstack((stack, binned_counts[:, r_bin, theta_bin]))
-        site_counts = np.sum(stack, axis=0)
-        return site_counts.astype(int)
+        if not isinstance(counts, np.ndarray):
+            raise TypeError("counts_data must be provided as a NumPy ndarray.")
+        if counts.ndim != 3:
+            raise ValueError("counts_data must be 3D.")
+        if counts.shape[1:] != (self.grid.r.n_bins, self.grid.theta.n_bins):
+            raise ValueError("counts_data is the wrong shape for this lattice.")
+        radial, angular = zip(*self.bin_coords)
+        selected = self._validate_counts_data(counts[:, radial, angular], expected_ndim=2)
+        self.site_counts_over_time = selected.sum(axis=1)
+        self.site_counts_over_time.setflags(write=False)
+        self._site_counts_histogram = np.bincount(self.site_counts_over_time)

@@ -43,7 +43,7 @@ site_visitors = assigned.count_unique_molecules(
 ```
 
 - Counts have shape `(frames, radial bins, angular bins)` and can be passed
-  to `Site.update_site_counts_histogram` for the same grid and leaflet.
+  to `SiteOccupancy(site, counts)` for the same grid and leaflet.
 - Height is a two-dimensional map. Each selected bead observation has
   equal weight across the trajectory. Empty bins contain NaN. With all
   atoms assigned in order, use `xyz[:, :, 2]` directly to avoid a copy.
@@ -123,3 +123,56 @@ density, grid = aggregate_density_maps(results, quantity="density")
 Each replica contributes one time-averaged map, even when trajectory
 lengths differ. Enrichment uses each replica's own expected density before
 averaging. You can also supply Tcl count file paths directly.
+
+## Measure occupancy for multiple selections
+
+Define the site once. Use one frame-resolved density result per selection
+and supply the corresponding bulk counts separately.
+
+```python
+from dta import Site, SiteOccupancy
+
+site = Site("M1-M4", grid, leaflet_id=1)
+site.bin_coords = [(5, 13), (5, 14), (6, 14)]
+
+chol = SiteOccupancy(site, chol_density, temperature=320)
+cdl = SiteOccupancy(site, cdl_density, temperature=320)
+chol.update_bulk_counts_histogram(chol_bulk_counts)
+cdl.update_bulk_counts_histogram(cdl_bulk_counts)
+print(chol.dG, cdl.dG)
+```
+
+Each occupancy keeps the site bins as they were when measured. Editing
+`site.bin_coords` affects subsequent measurements only. Use
+`site_counts_over_time` for the bead count on each frame. Counts and
+histograms need no temperature. Calculating ΔG in kcal/mol requires a
+temperature in kelvin and a matching bulk count distribution.
+
+For Tcl input, supply the frame-resolved file for the site's leaflet.
+Averaged files lose the count distribution, and the reader cannot check
+leaflet identity for Tcl files.
+
+## Migrating existing site analyses
+
+`Site` and `SymmetricSite` now describe geometry only. Move the temperature
+from the site constructor to the measurement. Replace calls to
+`site.update_site_counts_histogram(counts)` with
+`occupancy = SiteOccupancy(site, counts, temperature=320)`. Read histograms,
+`n_peak` and `dG` from the occupancy and pass bulk counts to that object.
+A raw count array uses (frame, radial bin, angular bin) order. Prefer
+`DensityResult` when available so the grid and known leaflet can be checked.
+
+```python
+from dta import SymmetricSite, SiteAcrossReplicas
+
+rotations = SymmetricSite(symmetry=4, base_site=site)
+one_replica = SiteOccupancy(rotations, chol_density, temperature=320)
+all_replicas = SiteAcrossReplicas(chol_results, rotations, temperature=320)
+all_replicas.update_bulk_counts_histogram(chol_bulk_counts)
+```
+
+Use `rotations.sites` for the regions and `one_replica.occupancies` for
+their measurements. Each subunit retains its own frame counts. The pooled
+histogram combines their observations. For `all_replicas`, each entry in
+`occupancies` represents one replica and can have a different number of
+frames. The standard deviation uses one affinity per replica.

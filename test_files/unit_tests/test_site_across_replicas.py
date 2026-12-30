@@ -5,7 +5,7 @@
 import numpy as np
 import pytest
 
-from dta.Site import Site
+from dta.Site import Site, SiteOccupancy
 from dta.SiteAcrossReplicas import SiteAcrossReplicas
 from dta.SymmetricSite import SymmetricSite
 from dta.bin_logic import BinAddress, PolarBinGrid
@@ -21,7 +21,7 @@ def grid():
 @pytest.fixture
 def base_site(grid):
     """Return a fully defined Site that can be copied across replicas."""
-    site = Site(name="binding site", grid=grid, leaflet_id=2, temperature=320)
+    site = Site(name="binding site", grid=grid, leaflet_id=2)
     site.bin_coords = {BinAddress(0, 0), BinAddress(1, 1)}
     return site
 
@@ -41,7 +41,7 @@ def replica_counts():
 @pytest.fixture
 def site_across_replicas(base_site, replica_counts):
     """Return a SiteAcrossReplicas populated with site counts but no bulk counts."""
-    return SiteAcrossReplicas(replica_list=replica_counts, base_site=base_site)
+    return SiteAcrossReplicas(replica_list=replica_counts, base_site=base_site, temperature=320)
 
 
 @pytest.fixture
@@ -58,25 +58,25 @@ def test_init_creates_one_named_site_per_replica_and_inherits_configuration(
     replica_counts,
 ):
     """Verify construction preserves the site definition while naming one copy per replica."""
-    across_replicas = SiteAcrossReplicas(replica_counts, base_site)
+    across_replicas = SiteAcrossReplicas(replica_counts, base_site, temperature=320)
 
     assert across_replicas.name == "binding site"
     assert across_replicas.grid is base_site.grid
-    assert across_replicas.temperature == base_site.temperature
+    assert across_replicas.temperature == 320
     assert [site.name for site in across_replicas] == [
         "binding site_rep1",
         "binding site_rep2",
     ]
     assert all(site is not base_site for site in across_replicas)
     assert all(site.bin_coords == base_site.bin_coords for site in across_replicas)
-    assert base_site.site_counts_histogram is None
+    assert not hasattr(base_site, "site_counts_histogram")
 
 
 def test_init_loads_each_replica_into_its_corresponding_site(
     site_across_replicas,
 ):
     """Verify replica-specific count arrays produce distinct constituent histograms."""
-    first, second = site_across_replicas.sites
+    first, second = site_across_replicas.occupancies
 
     np.testing.assert_array_equal(first.site_counts_histogram, np.array([1, 2, 2]))
     np.testing.assert_array_equal(second.site_counts_histogram, np.array([1, 1, 2, 1]))
@@ -84,30 +84,30 @@ def test_init_loads_each_replica_into_its_corresponding_site(
 
 def test_iter_yields_constituent_sites_in_replica_order(site_across_replicas):
     """Verify iteration retains replica order so results remain associated with input replicas."""
-    assert tuple(site_across_replicas) == site_across_replicas.sites
-    assert all(isinstance(site, Site) for site in site_across_replicas)
+    assert tuple(site_across_replicas) == site_across_replicas.occupancies
+    assert all(isinstance(site, SiteOccupancy) for site in site_across_replicas)
 
 
 def test_replica_site_order_cannot_be_modified(site_across_replicas):
     """Replica ordering must remain fixed after construction."""
-    assert isinstance(site_across_replicas.sites, tuple)
+    assert isinstance(site_across_replicas.occupancies, tuple)
 
     with pytest.raises(TypeError):
-        site_across_replicas.sites[0] = site_across_replicas.sites[1]
+        site_across_replicas.occupancies[0] = site_across_replicas.occupancies[1]
 
 
 def test_init_supports_symmetric_site_definitions(grid, replica_counts):
     """Verify a SymmetricSite can be copied per replica without losing its rotations."""
-    base_site = Site("symmetric binding site", grid, leaflet_id=2, temperature=320)
+    base_site = Site("symmetric binding site", grid, leaflet_id=2)
     base_site.bin_coords = {BinAddress(0, 0)}
     symmetric_site = SymmetricSite(symmetry=4, base_site=base_site)
 
     across_replicas = SiteAcrossReplicas(replica_counts, symmetric_site)
 
     assert across_replicas.name == "symmetric binding site"
-    assert len(across_replicas.sites) == 2
-    assert all(isinstance(site, SymmetricSite) for site in across_replicas)
-    assert all(site.symmetry == 4 for site in across_replicas)
+    assert len(across_replicas.occupancies) == 2
+    assert all(isinstance(site, SiteOccupancy) for site in across_replicas)
+    assert all(len(site.occupancies) == 4 for site in across_replicas)
     assert [site.name for site in across_replicas] == [
         "symmetric binding site_rep1",
         "symmetric binding site_rep2",
@@ -117,17 +117,17 @@ def test_init_supports_symmetric_site_definitions(grid, replica_counts):
 
 def test_init_rejects_site_without_bin_coordinates(grid, replica_counts):
     """Verify an undefined Site fails because its replica counts cannot be spatially selected."""
-    base_site = Site("undefined", grid, leaflet_id=1, temperature=300)
+    base_site = Site("undefined", grid, leaflet_id=1)
 
     with pytest.raises(ValueError, match="base_site needs to be fully defined"):
-        SiteAcrossReplicas(replica_counts, base_site)
+        SiteAcrossReplicas(replica_counts, base_site, temperature=320)
 
 
 @pytest.mark.parametrize("base_site", [None, object(), "site"])
 def test_init_rejects_unsupported_base_site_types(replica_counts, base_site):
     """Verify only Site and SymmetricSite definitions are accepted for replica construction."""
     with pytest.raises(ValueError, match="base_site must be a Site or SymmetricSite"):
-        SiteAcrossReplicas(replica_counts, base_site)
+        SiteAcrossReplicas(replica_counts, base_site, temperature=320)
 
 
 def test_init_rejects_non_list_replica_collection(base_site, replica_counts):
@@ -166,7 +166,7 @@ def test_init_propagates_replica_count_validation(
 ):
     """Verify each replica is subject to Site count validation during construction."""
     with pytest.raises(error_type, match=message):
-        SiteAcrossReplicas(replica_counts, base_site)
+        SiteAcrossReplicas(replica_counts, base_site, temperature=320)
 
 
 def test_site_counts_histogram_aggregates_all_replicas(site_across_replicas):
@@ -246,3 +246,13 @@ def test_predict_accessible_area_can_use_histogram_means(
         100.0,
         mode=False,
     ) == pytest.approx(expected)
+
+
+def test_unequal_frame_counts(base_site, replica_counts):
+    """Each occupancy keeps its own frames even when the histogram is pooled."""
+    short, long = replica_counts
+    result = SiteAcrossReplicas([short[:2], long], base_site, temperature=320)
+    first, second = result.occupancies
+    np.testing.assert_array_equal(first.site_counts_over_time, [0, 1])
+    np.testing.assert_array_equal(second.site_counts_over_time, [0, 1, 2, 2, 3])
+    np.testing.assert_array_equal(result.site_counts_histogram, [2, 2, 2, 1])

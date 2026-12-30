@@ -5,7 +5,7 @@
 import numpy as np
 import pytest
 
-from dta.Site import Site
+from dta.Site import Site, SiteOccupancy
 from dta.SymmetricSite import SymmetricSite
 from dta.bin_logic import BinAddress, PolarBinGrid
 from dta.utils import calculate_dG
@@ -20,7 +20,7 @@ def grid():
 @pytest.fixture
 def base_site(grid):
     """Return a fully defined base Site."""
-    site = Site("binding site", grid, leaflet_id=2, temperature=320)
+    site = Site("binding site", grid, leaflet_id=2)
     site.bin_coords = {BinAddress(0, 7), BinAddress(1, 0)}
     return site
 
@@ -43,8 +43,9 @@ def _counts_for_symmetric_site():
 
 def _populate_histograms(symmetric_site):
     """Populate all constituent Site histograms."""
-    symmetric_site.update_site_counts_histogram(_counts_for_symmetric_site())
-    symmetric_site.update_bulk_counts_histogram(np.array([0, 1, 1, 2, 2]))
+    occupancy = SiteOccupancy(symmetric_site, _counts_for_symmetric_site(), temperature=320)
+    occupancy.update_bulk_counts_histogram(np.array([0, 1, 1, 2, 2]))
+    return occupancy
 
 
 def test_init_creates_named_rotated_sites_and_inherits_attributes(base_site):
@@ -54,7 +55,7 @@ def test_init_creates_named_rotated_sites_and_inherits_attributes(base_site):
     assert symmetric.name == "binding site"
     assert symmetric.symmetry == 4
     assert symmetric.grid is base_site.grid
-    assert symmetric.temperature == base_site.temperature
+    assert symmetric.leaflet_id == base_site.leaflet_id
     assert [site.name for site in symmetric] == [
         "binding site_1",
         "binding site_2",
@@ -119,7 +120,7 @@ def test_init_rejects_non_site_base():
 
 def test_init_rejects_symmetry_that_does_not_divide_grid(grid):
     """Verify incompatible symmetry fails rather than producing uneven angular rotations."""
-    site = Site("site", grid, 1, 300)
+    site = Site("site", grid, 1)
     site.bin_coords = [(0, 0)]
 
     with pytest.raises(ValueError, match="not evenly divisible"):
@@ -128,7 +129,7 @@ def test_init_rejects_symmetry_that_does_not_divide_grid(grid):
 
 def test_init_requires_defined_base_site(grid):
     """Verify the base Site needs bins because there is otherwise no geometry to rotate."""
-    site = Site("site", grid, 1, 300)
+    site = Site("site", grid, 1)
 
     with pytest.raises(ValueError, match="base_site needs to be fully defined"):
         SymmetricSite(2, site)
@@ -136,7 +137,7 @@ def test_init_requires_defined_base_site(grid):
 
 def test_init_rejects_overlapping_symmetry_related_sites(grid):
     """Verify rotated sites cannot share bins because aggregation would double-count them."""
-    site = Site("wide site", grid, 1, 300)
+    site = Site("wide site", grid, 1)
     site.bin_coords = {BinAddress(0, 0), BinAddress(0, 2)}
 
     with pytest.raises(ValueError, match=r"overlap in 1 bin\(s\)"):
@@ -148,78 +149,79 @@ def test_separate_histogram_updates_reach_every_constituent_site(symmetric_site)
     counts = _counts_for_symmetric_site()
     bulk_counts = np.array([0, 1, 1, 2, 2])
 
-    symmetric_site.update_site_counts_histogram(counts)
-    symmetric_site.update_bulk_counts_histogram(bulk_counts)
+    occupancy = SiteOccupancy(symmetric_site, counts)
+    occupancy.update_bulk_counts_histogram(bulk_counts)
 
-    for site in symmetric_site:
+    for site in occupancy.occupancies:
         assert site.site_counts_histogram is not None
         np.testing.assert_array_equal(site.bulk_counts_histogram, np.array([1, 2, 2]))
 
 
 def test_site_counts_histogram_aggregates_constituent_histograms(symmetric_site):
     """Verify the reported site histogram sums all constituent occupancy histograms."""
-    symmetric_site.update_site_counts_histogram(_counts_for_symmetric_site())
+    occupancy = SiteOccupancy(symmetric_site, _counts_for_symmetric_site(), temperature=320)
 
     expected = np.zeros(4)
-    for site in symmetric_site:
+    for site in occupancy.occupancies:
         expected[:len(site.site_counts_histogram)] += site.site_counts_histogram
-    np.testing.assert_array_equal(symmetric_site.site_counts_histogram, expected)
+    np.testing.assert_array_equal(occupancy.site_counts_histogram, expected)
 
 
-def test_site_counts_histogram_requires_populated_sites(symmetric_site):
-    """Verify aggregation fails when constituent results are missing instead of returning partial data."""
-    with pytest.raises(AssertionError, match="do not have counts associated"):
-        _ = symmetric_site.site_counts_histogram
+def test_symmetric_occupancy_keeps_frame_counts_separate(symmetric_site):
+    """Keep individual traces while pooling histograms."""
+    occupancy = _populate_histograms(symmetric_site)
+    assert len(occupancy.site_counts_over_time) == 4
+    for trace, column in zip(occupancy.site_counts_over_time, (7, 1, 3, 5), strict=True):
+        np.testing.assert_array_equal(trace, _counts_for_symmetric_site()[:, 0, column])
 
 
 def test_bulk_counts_histogram_and_n_peak(symmetric_site):
     """Verify the shared bulk histogram is exposed and supplies the occupancy threshold."""
-    symmetric_site.update_bulk_counts_histogram(np.array([0, 1, 1, 2, 2]))
+    occupancy = _populate_histograms(symmetric_site)
 
-    np.testing.assert_array_equal(symmetric_site.bulk_counts_histogram, np.array([1, 2, 2]))
-    assert symmetric_site.n_peak == 1
+    np.testing.assert_array_equal(occupancy.bulk_counts_histogram, np.array([1, 2, 2]))
+    assert occupancy.n_peak == 1
 
 
 def test_dg_uses_aggregated_site_and_bulk_histograms(symmetric_site):
     """Verify affinity uses aggregate symmetric-site occupancy and the common bulk reference."""
-    _populate_histograms(symmetric_site)
+    occupancy = _populate_histograms(symmetric_site)
 
-    expected = calculate_dG(symmetric_site.site_counts_histogram, 1, 320)
-    expected -= calculate_dG(symmetric_site.bulk_counts_histogram, 1, 320)
-    assert symmetric_site.dG == pytest.approx(expected)
+    expected = calculate_dG(occupancy.site_counts_histogram, 1, 320)
+    expected -= calculate_dG(occupancy.bulk_counts_histogram, 1, 320)
+    assert occupancy.dG == pytest.approx(expected)
 
 
 def test_dg_std_is_standard_deviation_across_constituent_sites(symmetric_site):
     """Verify dG_std measures affinity variation among symmetry-related constituent Sites."""
-    _populate_histograms(symmetric_site)
+    occupancy = _populate_histograms(symmetric_site)
 
-    expected = np.std(np.array([site.dG for site in symmetric_site]), ddof=1)
-    assert symmetric_site.dG_std == pytest.approx(expected)
+    expected = np.std(np.array([site.dG for site in occupancy.occupancies]), ddof=1)
+    assert occupancy.dG_std == pytest.approx(expected)
 
 
 def test_predict_accessible_area_uses_modes(symmetric_site):
     """Verify the default area estimate compares modal aggregate-site and bulk occupancies."""
-    _populate_histograms(symmetric_site)
+    occupancy = _populate_histograms(symmetric_site)
 
     # Both aggregated-site and bulk histograms have mode 1.
-    assert symmetric_site.predict_accessible_area(100.0) == pytest.approx(100.0)
+    assert occupancy.predict_accessible_area(100.0) == pytest.approx(100.0)
 
 
 def test_predict_accessible_area_can_use_means(symmetric_site):
     """Verify mean-based area prediction uses the full aggregate occupancy distributions."""
-    _populate_histograms(symmetric_site)
+    occupancy = _populate_histograms(symmetric_site)
 
-    site_histogram = symmetric_site.site_counts_histogram
+    site_histogram = occupancy.site_counts_histogram
     site_mean = sum(i * count for i, count in enumerate(site_histogram)) / sum(site_histogram)
-    bulk_histogram = symmetric_site.bulk_counts_histogram
+    bulk_histogram = occupancy.bulk_counts_histogram
     bulk_mean = sum(i * count for i, count in enumerate(bulk_histogram)) / sum(bulk_histogram)
     expected = 100.0 * site_mean / bulk_mean
-    assert symmetric_site.predict_accessible_area(100.0, mode=False) == pytest.approx(expected)
+    assert occupancy.predict_accessible_area(100.0, mode=False) == pytest.approx(expected)
 
 
 def test_copy_preserves_definition_but_rebuilds_empty_constituent_sites(symmetric_site):
     """Verify copying preserves symmetric geometry while isolating mutable Sites and results."""
-    _populate_histograms(symmetric_site)
 
     copied = symmetric_site.copy("copy")
 
@@ -227,15 +229,15 @@ def test_copy_preserves_definition_but_rebuilds_empty_constituent_sites(symmetri
     assert copied.name == "copy"
     assert copied.symmetry == symmetric_site.symmetry
     assert copied.grid is symmetric_site.grid
-    assert copied.temperature == symmetric_site.temperature
+    assert copied.leaflet_id == symmetric_site.leaflet_id
     assert copied.bin_coords == symmetric_site.bin_coords
 
     for original_site, copied_site in zip(symmetric_site, copied, strict=True):
         assert copied_site is not original_site
         assert copied_site.bin_coords == original_site.bin_coords
         assert copied_site.bin_coords is not original_site.bin_coords
-        assert copied_site.site_counts_histogram is None
-        assert copied_site.bulk_counts_histogram is None
+        assert not hasattr(copied_site, "site_counts_histogram")
+        assert not hasattr(copied_site, "bulk_counts_histogram")
 
     copied.sites[0].bin_coords = {BinAddress(0, 0)}
     assert symmetric_site.sites[0].bin_coords == {

@@ -7,7 +7,7 @@ import numpy as np
 import pytest
 
 from dta import load_simulation, read_coordinate_export
-from dta.Site import Site
+from dta.Site import Site, SiteOccupancy
 from dta.SymmetricSite import SymmetricSite
 from dta.bin_logic import BinAssignments
 from dta.density import DensityResult, parse_tcl_dat_file
@@ -47,12 +47,12 @@ def test_site_counts(exported_trajectory, suffix, leaflet_id, sign):
                                rtol=0.000005 / result.expected_density)
 
     # Use the M1-M4 bins from python_regr_test.py at each of the five subunits.
-    base = Site("M1-M4", grid, leaflet_id, temperature=320)
+    base = Site("M1-M4", grid, leaflet_id)
     base.bin_coords = [(5, t) for t in range(13, 24)] + [(6, t) for t in range(18, 24)]
     for site in SymmetricSite(symmetry=5, base_site=base):
         r, theta = zip(*site.bin_coords)
         expected = original[:, r, theta].sum(axis=1)
-        actual = calculated[:, r, theta].sum(axis=1)
+        actual = SiteOccupancy(site, result).site_counts_over_time
         np.testing.assert_array_equal(actual, expected, err_msg=f"{suffix} {site.name}")
 
     np.testing.assert_array_equal(calculated, original, err_msg=f"{suffix} bin counts")

@@ -5,7 +5,7 @@ import pytest
 
 from dta.bin_logic import BinAddress, BinAssignments, PolarBinGrid
 from dta.density import calculate_density
-from dta.Site import Site
+from dta.Site import Site, SiteOccupancy
 
 
 @pytest.fixture
@@ -53,10 +53,10 @@ def test_site_and_density(assigned):
     np.testing.assert_array_equal(counts, [
         [[2, 1, 0, 0], [0, 0, 0, 0]], [[1, 1, 0, 0], [0, 1, 0, 0]],
     ])
-    site = Site("test", a.grid, 1, 300)
+    site = Site("test", a.grid, 1)
     site.bin_coords = {BinAddress(0, 0), BinAddress(0, 1)}
-    site.update_site_counts_histogram(counts)
-    np.testing.assert_array_equal(site.site_counts_histogram, [0, 0, 1, 1])
+    occupancy = SiteOccupancy(site, counts)
+    np.testing.assert_array_equal(occupancy.site_counts_histogram, [0, 0, 1, 1])
     density = calculate_density(counts.mean(axis=0), a.grid)
     np.testing.assert_allclose(density * a.grid.bin_areas, counts.mean(axis=0))
 
