@@ -48,7 +48,7 @@ def test_independent_occupancies(measurements):
     np.testing.assert_array_equal(a.site_counts_histogram, [1, 2, 3, 2])
     np.testing.assert_array_equal(a.bulk_counts_histogram, [1, 3, 1, 1])
     assert a.n_peak == 1
-    assert a.dG == -0.7656127628941582
+    assert a.dG == pytest.approx(-0.7656127628941582, rel=1e-9)
 
 
 def test_occupancy_requires_matching_region(measurements):

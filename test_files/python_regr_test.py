@@ -44,10 +44,10 @@ def analyze_sample_outputs():
 
 
 def test_occupancy_reproduces_legacy_affinity():
-    """Exact reference values from the original Site workflow at 71edabf."""
+    """Compare against 71edabf, allowing for SciPy differences in the gas constant."""
     ensemble = analyze_sample_outputs()
-    assert ensemble.dG == -1.4472874536818277
-    assert ensemble.dG_std == 0.07304871818391726
+    assert ensemble.dG == pytest.approx(-1.4472874536818277, rel=1e-9)
+    assert ensemble.dG_std == pytest.approx(0.07304871818391726, rel=1e-9)
     assert ensemble.n_peak == 0
     expected = [
         [-1.1085786361118695, -1.132921347968383, -1.6735459870500102,
@@ -55,9 +55,9 @@ def test_occupancy_reproduces_legacy_affinity():
         [-1.229746463292022, -1.196604861774051, -1.4840628315231186,
          -1.9569860873691287, -1.0523337159219874],
     ]
-    assert [rep.dG for rep in ensemble] == [-1.4985813670468, -1.395274879077134]
+    assert [rep.dG for rep in ensemble] == pytest.approx([-1.4985813670468, -1.395274879077134], rel=1e-9)
     for replica, energies in zip(ensemble, expected, strict=True):
-        assert [item.dG for item in replica.occupancies] == energies
+        assert [item.dG for item in replica.occupancies] == pytest.approx(energies, rel=1e-9)
 
 
 def test_density_results_match_raw_counts():
