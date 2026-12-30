@@ -1,6 +1,7 @@
 """Load one coordinate export for analysis while keeping the inventory lightweight."""
 
 from dataclasses import dataclass
+from functools import cached_property
 
 import numpy as np
 
@@ -36,6 +37,45 @@ class SimulationData:
     frame_indices: np.ndarray
     box_lengths: np.ndarray
     user_fields: dict[str, np.ndarray]
+
+    @cached_property
+    def _molecule_map(self) -> tuple[np.ndarray, tuple[tuple[str, int], ...]]:
+        """Group all exported rows once, independent of any analysis selection."""
+        if not {"resname", "resid"}.issubset(self.atom_properties):
+            raise ValueError("Molecule identification requires resname and resid.")
+        names = self.atom_properties["resname"]
+        ids = self.atom_properties["resid"]
+        if names.shape != (self.coordinates.shape[1],) or ids.shape != names.shape:
+            raise ValueError("Expected one resname and resid per exported atom.")
+        if ids.dtype.kind not in "iu":
+            raise ValueError("Molecule identification requires integer resid values.")
+
+        lookup = {}
+        indices = np.empty(names.size, dtype=np.intp)
+        for row, (name, resid) in enumerate(zip(names, ids, strict=True)):
+            key = (str(name), int(resid))
+            indices[row] = lookup.setdefault(key, len(lookup))
+        indices.setflags(write=False)
+        return indices, tuple(lookup)
+
+    @property
+    def molecule_indices(self) -> np.ndarray:
+        """Read-only molecule index for each atom in exported row order.
+
+        Each (resname, resid) pair must identify one molecule within the
+        simulation. Repeated pairs across segments are grouped together.
+        The mapping is cached on first use. Treat these two columns as static.
+        """
+        return self._molecule_map[0]
+
+    @property
+    def molecule_keys(self) -> tuple[tuple[str, int], ...]:
+        """Look up (resname, resid) by molecule index in first-appearance order.
+
+        Indices are local to this export. Use molecule_keys[molecule_indices[i]]
+        to identify the parent molecule of exported atom row i.
+        """
+        return self._molecule_map[1]
 
 
 def load_simulation(record: SimulationRecord) -> SimulationData:
