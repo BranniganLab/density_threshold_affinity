@@ -43,7 +43,7 @@ site_visitors = assigned.count_unique_molecules(
 ```
 
 - Counts have shape `(frames, radial bins, angular bins)` and can be passed
-  to `Site.update_site_counts_histogram` for the same grid and leaflet.
+  to `SiteOccupancy(site, counts)` for the same grid and leaflet.
 - Height is a two-dimensional map. Each selected bead observation has
   equal weight across the trajectory. Empty bins contain NaN. With all
   atoms assigned in order, use `xyz[:, :, 2]` directly to avoid a copy.
@@ -165,7 +165,7 @@ A raw count array uses (frame, radial bin, angular bin) order. Prefer
 ```python
 from dta import SymmetricSite, SiteAcrossReplicas
 
-rotations = SymmetricSite(symmetry=5, base_site=site)
+rotations = SymmetricSite(symmetry=4, base_site=site)
 one_replica = SiteOccupancy(rotations, chol_density, temperature=320)
 all_replicas = SiteAcrossReplicas(chol_results, rotations, temperature=320)
 all_replicas.update_bulk_counts_histogram(chol_bulk_counts)
