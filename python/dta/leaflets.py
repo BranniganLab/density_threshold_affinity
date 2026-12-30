@@ -30,8 +30,9 @@ class LeafletAssignments:
         """Store precomputed signs, one column per distinct molecule index."""
         indices = np.asarray(molecule_indices)
         signs = np.asarray(labels)
-        if (indices.ndim != 1 or indices.dtype.kind not in "iu" or not indices.size
-                or np.any(indices < 0) or np.any(indices >= len(data.molecule_keys))
+        if (indices.ndim != 1 or indices.dtype.kind not in "iu" or not indices.size):
+            raise ValueError("Expected a nonempty vector of molecule indices.")
+        if (np.any(indices < 0) or np.any(indices >= len(data.molecule_keys))
                 or np.unique(indices).size != indices.size):
             raise ValueError("Expected distinct molecule indices from this simulation.")
         if (signs.shape != (len(data.frame_indices), len(indices))
@@ -60,14 +61,8 @@ class LeafletAssignments:
             raise ValueError("Supply both head and tail masks or neither.")
         ids = target.molecule_indices
         rows = np.flatnonzero(np.isin(data.molecule_indices, ids))
-        rows = rows[np.argsort(data.molecule_indices[rows], kind="stable")]
         if head is None:
-            starts = np.flatnonzero(np.r_[True, np.diff(data.molecule_indices[rows]) != 0])
-            ends = np.r_[starts[1:], len(rows)] - 1
-            offsets = np.array([0 if data.molecule_keys[i][0].endswith("PA") else 1 for i in ids])
-            if np.any(starts + offsets >= ends):
-                raise ValueError("Automatic sorting requires distinct head and tail beads.")
-            heads, tails = rows[starts + offsets], rows[ends]
+            heads, tails = target.termini(data, rows)
             for frame, xyz in enumerate(data.coordinates):
                 target.labels[frame] = np.where(xyz[heads, 2] < xyz[tails, 2], -1, 1)
         else:
@@ -95,12 +90,11 @@ class LeafletAssignments:
         """
         target = _Targets(data, selection)
         weights = target.weights(data)
-        if reference is not None:
-            ref = _select(data, reference)
-            mass = _masses(data, ref)
+        ref = None if reference is None else _select(data, reference)
+        mass = None if ref is None else _masses(data, ref)
         for frame, xyz in enumerate(data.coordinates):
             z = np.bincount(target.groups, weights=weights * xyz[target.rows, 2])
-            plane = 0 if reference is None else np.average(xyz[ref, 2], weights=mass)
+            plane = 0 if ref is None else np.average(xyz[ref, 2], weights=mass)
             target.labels[frame] = np.where(z < plane, -1, 1)
         return cls(data, target.molecule_indices, target.labels)
 
@@ -145,7 +139,10 @@ class LeafletAssignments:
                 plane = np.average(xyz[ref, 2], weights=mass)
                 target.labels[frame] = np.where(centers[:, 2] < plane, -1, 1)
                 continue
-            tree = cKDTree(xyz[ref, :dims] % lengths, boxsize=lengths)
+            wrapped = xyz[ref, :dims].astype(float, copy=False) % lengths
+            # Tiny negative coordinates can round up to the box length.
+            wrapped[wrapped == lengths] = 0
+            tree = cKDTree(wrapped, boxsize=lengths)
             points = (centers[:, :2] if dims == 2 else targets[order]) % lengths
             for i, center in enumerate(centers):
                 if dims == 2:
@@ -172,6 +169,17 @@ class _Targets:
         self.groups = self.groups.ravel()
         self.labels = np.empty((len(data.frame_indices), len(self.molecule_indices)), dtype=np.int8)
 
+    def termini(self, data, rows):
+        """Choose default head and tail rows in exported order within each lipid."""
+        ids = self.molecule_indices
+        rows = rows[np.argsort(data.molecule_indices[rows], kind="stable")]
+        starts = np.flatnonzero(np.r_[True, np.diff(data.molecule_indices[rows]) != 0])
+        ends = np.r_[starts[1:], len(rows)] - 1
+        offsets = np.array([0 if data.molecule_keys[i][0].endswith("PA") else 1 for i in ids])
+        if np.any(starts + offsets >= ends):
+            raise ValueError("Automatic sorting requires distinct head and tail beads.")
+        return rows[starts + offsets], rows[ends]
+
     def weights(self, data):
         """Normalize target bead masses within each molecule."""
         mass = _masses(data, self.rows)
@@ -190,6 +198,7 @@ def _select(data, mask):
     if not rows.size:
         raise ValueError("Leaflet selections cannot be empty.")
     return rows
+
 
 def _masses(data, rows):
     """Read validated masses for a center-of-mass calculation."""

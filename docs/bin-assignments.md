@@ -83,9 +83,74 @@ refined = BinAssignments(fine, xyz, assigned.atom_indices)
 fine_counts = refined.calculate_binned_counts(selected)
 ```
 
+## Sort leaflets in Python
+
+Start with a loaded simulation and select the lipids to sort. Sorting
+uses every exported frame and is independent of the analysis grid. One
+assignment applies to all beads of a molecule, even if only its headgroup
+was used to determine the leaflet. Export the beads needed to calculate
+the assignment as well as the beads you intend to count.
+
+```python
+from dta import DensityResult, LeafletAssignments
+
+atoms = data.atom_properties
+names = atoms["name"]
+popc = atoms["resname"] == "POPC"
+leaflets = LeafletAssignments.from_orientation(
+    data, popc, head=names == "PO4", tail=np.isin(names, ["C4A", "C4B"])
+)
+assigned = BinAssignments(grid, data.coordinates)
+po4 = popc & (names == "PO4")
+result = DensityResult(data, assigned, po4, leaflet_id=1, leaflets=leaflets)
+```
+
+Choose bead names present in your model. The explicit rule compares mean
+head z to mean tail z for each molecule (Tcl 0). To use Tcl 1, omit both
+masks. That rule uses the second bead in export order, or the first for
+resnames ending in PA, and compares it to the last bead. Use complete
+lipids with the original bead order for this rule.
+
+For Tcl 2, compare the center of mass of the selected lipid beads with
+a reference center of mass recalculated each frame. Omit `reference`
+to use z = 0. For example, sort cholesterol relative to phosphate beads:
+
+```python
+chol = atoms["resname"] == "CHOL"
+leaflets = LeafletAssignments.from_height(data, chol, reference=names == "PO4")
+```
+
+For a local midplane (Tcl 3), specify a positive radius in Å.
+The default reference is the exported PO4, GL1, GL2, AM1 and AM2 beads
+from both leaflets. Override it with a boolean `reference` mask. Include
+the surrounding membrane in the export, even when analyzing only one species.
+
+```python
+cdl = atoms["resname"] == "CDL1"
+leaflets = LeafletAssignments.from_local_midplane(data, cdl, radius=200)
+```
+
+- The default `geometry="3d"` matches Tcl's periodic search from any
+  selected target bead. The example uses the 200 Å cutoff in Tcl.
+  Each nearby reference bead contributes once to the local center of mass.
+- `geometry="xy"` searches a periodic circle around the lipid center of
+  mass, ignoring z during neighbor selection. Choose a radius that samples
+  both leaflets. The code raises an error for an empty neighborhood.
+- Both modes compare the selected lipid center of mass with the local
+  reference along z. Supply whole lipids and a centered membrane. Periodic
+  distances apply to neighbor selection only.
+
+`leaflets.labels` has one row per exported frame and one column per sorted
+molecule. `leaflets.molecule_indices` maps each column to `data.molecule_keys`.
+A sign of +1 indicates outer (including ties) and -1 indicates inner.
+The selection passed to density can differ from the sorting selection,
+provided all molecules being counted have labels. Density uses the same
+assignments for normalization and visitor tracking. No VMD user fields
+are required when passing `leaflets=`.
+
 ## Estimate expected bead density from VMD leaflet assignments
 
-When the export includes leaflet assignments from `polarDensityBin`, use
+Omit `leaflets` to read `user2` from a `polarDensityBin` export. Use
 the same bead selection for the map and the whole-leaflet estimate.
 Here `data` is a loaded simulation with all POPC beads of interest.
 
@@ -103,7 +168,8 @@ enrichment = result.enrichment
 
 Supply the mask in exported atom order, even for reordered assignments.
 Pass `selection=None` to include all assigned atoms. The result keeps the
-record, selection and leaflet ID without retaining the trajectory or assignments.
+record, selection, leaflet ID and any Python leaflet assignments. It does
+not retain coordinates or spatial bin assignments.
 
 For existing Tcl output, use `DensityResult.from_dat_file("rep1.upp.dat")`.
 An averaged file provides one map and cannot recover per-frame counts.
