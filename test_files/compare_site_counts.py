@@ -58,10 +58,28 @@ def test_site_counts(exported_trajectory, suffix, leaflet_id, sign):
     # Use the M1-M4 bins from python_regr_test.py at each of the five subunits.
     base = Site("M1-M4", grid, leaflet_id)
     base.bin_coords = [(5, t) for t in range(13, 24)] + [(6, t) for t in range(18, 24)]
-    for site in SymmetricSite(symmetry=5, base_site=base):
+    rotations = SymmetricSite(symmetry=5, base_site=base)
+    measured = SiteOccupancy(rotations, result)
+    measured.identify_visitors(data, assignments)
+    resids = data.atom_properties["resid"]
+    for site, occupancy in zip(rotations, measured.occupancies, strict=True):
         r, theta = zip(*site.bin_coords)
         expected = original[:, r, theta].sum(axis=1)
-        actual = SiteOccupancy(site, result).site_counts_over_time
+        actual = occupancy.site_counts_over_time
         np.testing.assert_array_equal(actual, expected, err_msg=f"{suffix} {site.name}")
+
+        # All exported molecules are CDL1. Compare directly to their original
+        # resid values without using the compact molecular IDs for grouping.
+        bins = [grid.bin_id(address) for address in site.bin_coords]
+        inside = np.isin(assignments.bin_ids, bins) & (user2 == sign)
+        expected_visits = [
+            (frame, resid)
+            for frame, mask in zip(data.frame_indices, inside, strict=True)
+            for resid in np.unique(resids[mask])
+        ]
+        actual_visits = [(frame, data.molecule_keys[index][1])
+                         for frame, index in occupancy.visitor_pairs]
+        assert sorted(actual_visits) == sorted(expected_visits)
+        assert set(occupancy.unique_visitors) == {("CDL1", resid) for _, resid in expected_visits}
 
     np.testing.assert_array_equal(calculated, original, err_msg=f"{suffix} bin counts")

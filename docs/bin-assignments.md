@@ -166,6 +166,39 @@ For Tcl input, supply the frame-resolved file for the site's leaflet.
 Averaged files lose the count distribution, and the reader cannot check
 leaflet identity for Tcl files.
 
+## Identify the molecules that visited a site
+
+Keep the simulation and bin assignments used to build the density result.
+Call `identify_visitors` only when you need molecular identities. For
+example, using the POPC phosphate selection above:
+
+```python
+occupancy = SiteOccupancy(site, result)
+occupancy.identify_visitors(data, assigned)
+print(occupancy.unique_visitors)  # (resname, resid) pairs
+
+for frame, index in occupancy.visitor_pairs:
+    print(frame, data.molecule_keys[index])
+```
+
+A lipid is present if at least one selected bead is inside the site on
+the specified leaflet. Several qualifying beads on one frame produce one
+row. A return on a later frame adds a row for that frame, while the lipid
+still appears only once in `unique_visitors`. The first column holds original
+VMD frame numbers from `data.frame_indices`, which can differ from array
+positions. The second holds molecule indices local to this export.
+
+Before tracking, both attributes are `None`. An empty site produces a
+zero-row array and an empty tuple. For a symmetric site, read each
+subunit's results from `occupancy.occupancies`. A lipid may visit multiple
+subunits on the same frame. For replicas, call the method on each replica
+with its own data and assignments.
+
+Use the same simulation and assignments as for density. Tracking checks
+the site bead counts on every frame, but matching counts alone cannot
+prove molecule identity. Tcl count files and raw counts lack the original
+selection, so they cannot be used to identify visitors.
+
 ## Migrating existing site analyses
 
 `Site` and `SymmetricSite` now describe geometry only. Move the temperature
