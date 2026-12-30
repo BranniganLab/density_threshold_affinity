@@ -6,6 +6,7 @@ from dta.utils import calculate_hist_mode, calculate_hist_mean, calculate_dG, ag
 from dta.bin_logic import PolarBinGrid, BinAddress, BinAssignments
 from dta.simulation_data import SimulationData
 from dta.density import DensityResult
+from dta.visitor_poses import VisitorPoses, extract_visitor_poses
 
 
 if TYPE_CHECKING:
@@ -438,3 +439,23 @@ class SiteOccupancy(_OccupancyStatistics):
         if self.occupancies:
             self.visitor_pairs = tuple(site.visitor_pairs for site in sites)
             self.unique_visitors = tuple(site.unique_visitors for site in sites)
+
+    def get_visitor_coordinates(self, data: SimulationData,
+                                selection: np.ndarray | None = None) -> dict[str, VisitorPoses]:
+        """Extract one pose per observed molecule and frame, grouped by resname.
+
+        Call identify_visitors first. By default, retrieve every exported bead
+        of each visitor, including beads outside the site. An optional boolean
+        mask in exported atom order restricts only the coordinates retrieved.
+        Molecules with no selected beads are omitted. An empty site returns {}.
+
+        For symmetric sites, poses follow subunit order, then visitor_pairs
+        order within each subunit. Use VisitorPoses.aligned_coordinates to
+        bring them into a common orientation before clustering.
+        """
+        sites = self.occupancies or (self,)
+        if any(site.visitor_pairs is None for site in sites):
+            raise RuntimeError("Call identify_visitors before extracting coordinates.")
+        if data.record.files != self.record.files:
+            raise ValueError("Use the same simulation as the occupancy.")
+        return extract_visitor_poses(data, tuple(site.visitor_pairs for site in sites), selection)

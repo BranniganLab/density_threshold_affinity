@@ -199,6 +199,48 @@ the site bead counts on every frame, but matching counts alone cannot
 prove molecule identity. Tcl count files and raw counts lack the original
 selection, so they cannot be used to identify visitors.
 
+## Extract and align poses for clustering
+
+After `identify_visitors`, collect the coordinates of every exported bead
+in each visiting molecule. A visit established by a PO4 bead can therefore
+supply a whole-lipid pose. The export must include the beads you want to
+retrieve. A molecule contributes one pose per observed frame per site,
+including successive frames during a single visit.
+
+```python
+groups = occupancy.get_visitor_coordinates(data)
+for species, poses in groups.items():
+    xyz = poses.coordinates                 # (poses, beads, 3) in Å
+    aligned = poses.aligned_coordinates()   # a separate array
+    features = aligned.reshape(len(aligned), -1)
+```
+
+Each species has its own array. For pose row `i`, `poses.visitor_pairs[i]`
+gives the VMD frame number and molecule index. Use `data.molecule_keys[index]`
+to recover the lipid identity. The source subunit is
+`poses.subunit_indices[i]`. Rows follow subunit order, then visitor order.
+An empty site returns an empty dictionary.
+
+To extract fewer beads, supply a boolean mask in exported atom order.
+This changes only the coordinates retrieved. Visitors with no matching
+beads are omitted. Check `poses.bead_names` for the column order. All
+included molecules of a species must have matching bead names in the same
+order. For example, to retrieve only POPC tail beads:
+
+```python
+atoms = data.atom_properties
+tails = (atoms["resname"] == "POPC") & np.isin(atoms["name"], ["C1A", "C1B"])
+tail_groups = occupancy.get_visitor_coordinates(data, selection=tails)
+```
+
+For a symmetric measurement, call the method on the parent occupancy to
+include all rotations. `poses.aligned_coordinates(reference=0)` rotates
+each pose around the grid z axis into the first subunit's orientation.
+Use another zero-based index to change the reference. This preserves
+height and position within the site. Prepare whole molecules and center
+and align the protein before export. The rotation assumes ideal symmetry
+and does not fit individual protein structures or repair periodic splits.
+
 ## Migrating existing site analyses
 
 `Site` and `SymmetricSite` now describe geometry only. Move the temperature
