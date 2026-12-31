@@ -61,6 +61,17 @@ def test_mass_weighted_height(data):
         LeafletAssignments.from_reference_height(data, pa)
 
 
+def test_equal_height_is_outer(data):
+    """Normalizing DOPA's 1:4:1 masses first rounds its height below 1."""
+    data.coordinates[:, :, 2] = 1.
+    target = data.atom_properties["resname"] == "DOPA"
+    ref = data.atom_properties["name"] == "BB"
+    global_plane = LeafletAssignments.from_reference_height(data, target, reference=ref)
+    local_plane = LeafletAssignments.from_local_midplane(data, target, reference=ref, radius=2)
+    np.testing.assert_array_equal(global_plane.labels, [[1], [1]])
+    np.testing.assert_array_equal(local_plane.labels, [[1], [1]])
+
+
 def test_local_midplane(data):
     """Periodic xy includes distant z heights. Three-dimensional distance excludes them."""
     xyz = data.coordinates

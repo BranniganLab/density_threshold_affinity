@@ -89,11 +89,11 @@ class LeafletAssignments:
         masks. The reference is recomputed on each frame.
         """
         target = _Targets(data, selection)
-        weights = target.weights(data)
+        bead_mass, totals = target.masses(data)
         ref = None if reference is None else _select(data, reference)
         mass = None if ref is None else _masses(data, ref)
         for frame, xyz in enumerate(data.coordinates):
-            z = np.bincount(target.groups, weights=weights * xyz[target.rows, 2])
+            z = np.bincount(target.groups, weights=bead_mass * xyz[target.rows, 2]) / totals
             plane = 0 if ref is None else np.average(xyz[ref, 2], weights=mass)
             target.labels[frame] = np.where(z < plane, -1, 1)
         return cls(data, target.molecule_indices, target.labels)
@@ -122,7 +122,7 @@ class LeafletAssignments:
             reference = np.isin(data.atom_properties["name"], ["PO4", "GL1", "GL2", "AM1", "AM2"])
         ref = _select(data, reference)
         mass = _masses(data, ref)
-        weights = target.weights(data)
+        bead_mass, totals = target.masses(data)
         dims = 2 if geometry == "xy" else 3
         box = data.box_lengths[:, :dims]
         if box.shape != (len(target.labels), dims) or not np.all(np.isfinite(box) & (box > 0)):
@@ -131,7 +131,7 @@ class LeafletAssignments:
         starts = np.r_[0, np.bincount(target.groups).cumsum()]
         for frame, xyz in enumerate(data.coordinates):
             targets = xyz[target.rows].astype(float, copy=False)
-            centers = np.column_stack([np.bincount(target.groups, weights=weights * axis)
+            centers = np.column_stack([np.bincount(target.groups, weights=bead_mass * axis) / totals
                                        for axis in targets.T])
             lengths = box[frame]
             # A cutoff spanning the minimum-image box includes all references.
@@ -180,13 +180,13 @@ class _Targets:
             raise ValueError("Automatic sorting requires distinct head and tail beads.")
         return rows[starts + offsets], rows[ends]
 
-    def weights(self, data):
-        """Normalize target bead masses within each molecule."""
+    def masses(self, data):
+        """Return bead masses and molecule totals for division after summation."""
         mass = _masses(data, self.rows)
         totals = np.bincount(self.groups, weights=mass)
         if np.any(totals <= 0):
             raise ValueError("Each selected molecule needs positive total mass.")
-        return mass / totals[self.groups]
+        return mass, totals
 
 
 def _select(data, mask):
