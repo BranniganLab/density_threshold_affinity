@@ -27,38 +27,38 @@ def data():
     )
 
 
-def test_orientation(data):
+def test_head_tail_heights(data):
     """Automatic sorting uses the first PA bead and the second POPC bead."""
     names = data.atom_properties["name"]
     selected = names == "C4A"
-    auto = LeafletAssignments.from_orientation(data, selected)
+    auto = LeafletAssignments.from_head_tail_heights(data, selected)
     np.testing.assert_array_equal(auto.labels, [[1, 1], [-1, -1]])
     np.testing.assert_array_equal(auto.molecule_indices, [0, 1])
     assert auto.labels.dtype == np.int8 and not auto.labels.flags.writeable
-    custom = LeafletAssignments.from_orientation(
+    custom = LeafletAssignments.from_head_tail_heights(
         data, selected, head=np.isin(names, ["NC3", "PO4", "GL1"]), tail=selected
     )
     np.testing.assert_array_equal(custom.labels, [[-1, 1], [1, -1]])
     with pytest.raises(ValueError, match="both head and tail"):
-        LeafletAssignments.from_orientation(data, selected, head=names == "PO4")
+        LeafletAssignments.from_head_tail_heights(data, selected, head=names == "PO4")
     with pytest.raises(ValueError, match="both head and tail"):
-        LeafletAssignments.from_orientation(data, selected, head=names == "NC3", tail=selected)
+        LeafletAssignments.from_head_tail_heights(data, selected, head=names == "NC3", tail=selected)
 
 
 def test_mass_weighted_height(data):
     """Use only selected target beads and recompute the reference each frame."""
     names = data.atom_properties["name"]
     pa = data.atom_properties["resname"] == "DOPA"
-    height = LeafletAssignments.from_height(data, pa)
+    height = LeafletAssignments.from_reference_height(data, pa)
     np.testing.assert_array_equal(height.labels[:, 0], [-1, 1])
     tip = pa & (names == "PO4")
     ref = names == "BB"
     data.coordinates[:, 6, 2] = [4, -3]
-    relative = LeafletAssignments.from_height(data, tip, reference=ref)
+    relative = LeafletAssignments.from_reference_height(data, tip, reference=ref)
     np.testing.assert_array_equal(relative.labels[:, 0], [-1, 1])
     data.atom_properties["mass"][pa] = 0
     with pytest.raises(ValueError, match="mass"):
-        LeafletAssignments.from_height(data, pa)
+        LeafletAssignments.from_reference_height(data, pa)
 
 
 def test_local_midplane(data):
@@ -96,7 +96,7 @@ def test_density_and_visitors_without_user2(data):
     grid = PolarBinGrid(0, 3, 1, 4)
     assigned = BinAssignments(grid, data.coordinates, np.array([5, 4, 0]))
     pa = data.atom_properties["resname"] == "DOPA"
-    sorted_pa = LeafletAssignments.from_height(data, pa & (names == "PO4"))
+    sorted_pa = LeafletAssignments.from_reference_height(data, pa & (names == "PO4"))
     result = DensityResult(data, assigned, pa & (names == "C4A"), 2, leaflets=sorted_pa)
     assert result.expected_density == 1 / 400
     np.testing.assert_array_equal(result.counts.sum(axis=(1, 2)), [0, 1])

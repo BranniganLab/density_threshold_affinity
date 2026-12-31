@@ -115,9 +115,11 @@ def test_python_leaflet_sorters():
     data.user_fields = {}
     local = LeafletAssignments.from_local_midplane(data, target, radius=200)
     cases = [
-        ("user", LeafletAssignments.from_orientation(data, target, head=names == "GL0", tail=names == "GL11")),
-        ("user3", LeafletAssignments.from_orientation(data, target)),
-        ("user4", LeafletAssignments.from_height(data, target, reference=names == "PO4")),
+        ("user", LeafletAssignments.from_head_tail_heights(
+            data, target, head=names == "GL0", tail=names == "GL11"
+        )),
+        ("user3", LeafletAssignments.from_head_tail_heights(data, target)),
+        ("user4", LeafletAssignments.from_reference_height(data, target, reference=names == "PO4")),
         ("user2", local),
     ]
     for field, sorted_lipids in cases:

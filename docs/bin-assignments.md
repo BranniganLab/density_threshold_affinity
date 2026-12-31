@@ -97,7 +97,7 @@ from dta import DensityResult, LeafletAssignments
 atoms = data.atom_properties
 names = atoms["name"]
 popc = atoms["resname"] == "POPC"
-leaflets = LeafletAssignments.from_orientation(
+leaflets = LeafletAssignments.from_head_tail_heights(
     data, popc, head=names == "PO4", tail=np.isin(names, ["C4A", "C4B"])
 )
 assigned = BinAssignments(grid, data.coordinates)
@@ -117,7 +117,7 @@ to use z = 0. For example, sort cholesterol relative to phosphate beads:
 
 ```python
 chol = atoms["resname"] == "CHOL"
-leaflets = LeafletAssignments.from_height(data, chol, reference=names == "PO4")
+leaflets = LeafletAssignments.from_reference_height(data, chol, reference=names == "PO4")
 ```
 
 For a local midplane (Tcl 3), specify a positive radius in Å.

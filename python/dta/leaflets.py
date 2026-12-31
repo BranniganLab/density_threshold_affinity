@@ -13,7 +13,7 @@ from .simulation_data import SimulationData
 class LeafletAssignments:
     """Per-frame leaflet signs for selected molecules in one simulation.
 
-    Use from_orientation, from_height or from_local_midplane. Each method
+    Use from_head_tail_heights, from_reference_height or from_local_midplane. Each method
     takes a boolean selection in exported atom order. Every bead of a
     selected molecule inherits its sign, including beads outside the grid.
     Signs are +1 for outer and -1 for inner. Ties go to the outer leaflet.
@@ -46,9 +46,9 @@ class LeafletAssignments:
             array.setflags(write=False)
 
     @classmethod
-    def from_orientation(cls, data: SimulationData, selection: np.ndarray, *,
-                         head: np.ndarray | None = None,
-                         tail: np.ndarray | None = None) -> LeafletAssignments:
+    def from_head_tail_heights(cls, data: SimulationData, selection: np.ndarray, *,
+                               head: np.ndarray | None = None,
+                               tail: np.ndarray | None = None) -> LeafletAssignments:
         """Compare mean head and tail z for each molecule (Tcl 0 and 1).
 
         Supply both head and tail masks over all exported atoms, or omit
@@ -81,8 +81,8 @@ class LeafletAssignments:
         return cls(data, target.molecule_indices, target.labels)
 
     @classmethod
-    def from_height(cls, data: SimulationData, selection: np.ndarray, *,
-                    reference: np.ndarray | None = None) -> LeafletAssignments:
+    def from_reference_height(cls, data: SimulationData, selection: np.ndarray, *,
+                              reference: np.ndarray | None = None) -> LeafletAssignments:
         """Compare each selected lipid COM z to zero or a reference COM (Tcl 2).
 
         Both centers of mass use only the exported beads in their respective
