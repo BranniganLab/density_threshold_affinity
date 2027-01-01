@@ -32,7 +32,7 @@ proc export_leaflet_reference {target output} {
         -first 0 -last $params(end_frame) -user_fields on
 }
 
-# Count patches with VMD on the same frames exported for the leaflet test.
+# Count patches with VMD on a separate protein-free PC/CL trajectory.
 # Arguments:
 #   target   Sorted lipid selection with full user2 labels.
 #   output   Path for the per-patch count traces.
@@ -49,15 +49,39 @@ proc write_bulk_reference {target output} {
     set width [expr {sqrt($area)}]
     set stop [expr {$params(end_frame) + 1}]
     set out [open $output w]
-    foreach sign {1 -1} {
+    foreach leaflet {"user2 > 0" "user2 < 0"} {
         for {set x [expr {$xmin + $width}]} {$x < $xmax - $width} {set x [expr {$x + $width}]} {
             for {set y [expr {$ymin + $width}]} {$y < $ymax - $width} {set y [expr {$y + $width}]} {
                 # The helper declares ymin before xmin. Keep each origin on its intended axis.
-                puts $out [get_count_with_area $area $y $x "($target) and user2 $sign" top 0 $stop 2]
+                puts $out [get_count_with_area $area $y $x "($target) and ($leaflet)" top 0 $stop 2]
             }
         }
     }
     close $out
+}
+
+# Arguments:
+#   directory   Protein-free PC/CL example.gro and example.xtc directory.
+#   output      Bundle prefix for coordinates and Tcl reference counts.
+# Results:
+#   Independent bulk export and reference traces for the first 11 frames.
+proc run_bulk_test {directory output} {
+    global params
+    mol new [file join $directory example.gro] waitfor all
+    mol addfile [file join $directory example.xtc] first 0 last 10 waitfor all
+    animate delete beg 0 end 0 skip 0 top
+    set protein [atomselect top "protein or name BB"]
+    if {[$protein num]} {error "Bulk fixture contains protein"}
+    $protein delete
+    set target "resname CDL1"
+    set params(end_frame) 10
+    set params(leaflet_sorting_algorithm) 1
+    for {set f 0} {$f <= $params(end_frame)} {incr f} {
+        frame_leaflet_assignment $target "" "" $f $f
+    }
+    exportCoordinates [molinfo top] "($target) or name PO4" $output -first 0 -last 10
+    write_bulk_reference $target "$output.out"
+    mol delete top
 }
 
 proc load_and_run_test {trajpath groname xtcname config home} {
@@ -75,7 +99,6 @@ proc load_and_run_test {trajpath groname xtcname config home} {
 			-first $params(start_frame) -last $params(end_frame) -stride $params(dt) \
 			-user_fields on
 		export_leaflet_reference [lindex $params(atomsels) 0] "$::env(DTA_TEST_BUNDLE)-leaflets"
-		write_bulk_reference [lindex $params(atomsels) 0] "$::env(DTA_TEST_BUNDLE)-bulk.out"
 		puts "Coordinate export succeeded"
 	}
 	mol delete top
@@ -87,6 +110,10 @@ if {[catch {
 	;# ELIC in 95% POPC 5% Cardiolipin membrane
 	set path [file normalize [file join $scriptDir "MD_files/rep1/test_vals"]]
 	load_and_run_test $path ../example.gro ../example.xtc ${path}/../config_for_regr_test.tcl $scriptDir
+    set bulkDir [file join $scriptDir MD_files PC_CL_bulk]
+    if {[info exists ::env(DTA_TEST_BUNDLE)] && [file isdirectory $bulkDir]} {
+        run_bulk_test $bulkDir "$::env(DTA_TEST_BUNDLE)-bulk"
+    }
 } err opts]} {
 	puts stderr "Tcl script failed inside VMD:"
     puts stderr $err

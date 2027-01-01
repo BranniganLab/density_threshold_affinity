@@ -142,15 +142,23 @@ def test_python_leaflet_sorters(sorted_trajectory):
         assert round(actual.expected_density, 5) == expected.expected_density
 
 
-def test_bulk_to_affinity(sorted_trajectory):
-    """Compare VMD counts and coordinate-only results through the final affinity.
+def test_affinity_with_saved_bulk_counts(sorted_trajectory):
+    """Always check the site workflow against the saved protein-free PC/CL counts."""
+    path = Path(__file__).parent / "sample_tcl_outputs" / "PC_CL_bulk" / "CL_counts_96.out"
+    check_affinity(sorted_trajectory, path, BulkOccupancy.from_dat_file(path))
 
-    ELIC supplies both sets of coordinates for numerical regression only.
-    A scientific bulk reference would use a separate protein-free membrane.
-    """
-    data, target, local, _ = sorted_trajectory
+
+def test_bulk_to_affinity(sorted_trajectory):
+    """Use only the separate protein-free PC/CL trajectory for bulk sampling."""
+    if not (Path(__file__).parent / "MD_files" / "PC_CL_bulk").is_dir():
+        pytest.skip("Protein-free PC_CL_bulk/example.gro and example.xtc not installed")
+    root = Path(os.environ["DTA_TEST_BUNDLE"] + "-bulk")
+    data = load_simulation(read_coordinate_export(root / "coordinate_export.json"))
+    assert not data.user_fields
+    target = data.atom_properties["resname"] == "CDL1"
+    labels = LeafletAssignments.from_head_tail_heights(data, target)
     grid = BulkOccupancy.grid_for_area(data, area=96)
-    bulk = BulkOccupancy(data, grid, target, leaflets=local, stride=2)
+    bulk = BulkOccupancy(data, grid, target, leaflets=labels, stride=2)
     path = Path(os.environ["DTA_TEST_BUNDLE"] + "-bulk.out")
     traces = np.loadtxt(path, dtype=int, ndmin=2)
     assert traces.shape == (2 * grid.n_bins, 6)
@@ -161,7 +169,12 @@ def test_bulk_to_affinity(sorted_trajectory):
     np.testing.assert_array_equal(bulk.counts_histogram, histogram)
     assert histogram[0] > 0 and histogram[1:].sum() > 0
 
-    # Compare the legacy files and the coordinate workflow on the inner M1-M4 site.
+    check_affinity(sorted_trajectory, path, bulk)
+
+
+def check_affinity(sorted_trajectory, path, bulk):
+    """Compare the legacy files and the coordinate workflow on the inner M1-M4 site."""
+    data, target, local, _ = sorted_trajectory
     output = Path(__file__).parent / "MD_files" / "rep1" / "test_vals"
     original = DensityResult.from_dat_file(output / "regr_test.low.dat")
     assigned = BinAssignments(original.grid, data.coordinates, np.flatnonzero(target))
@@ -178,6 +191,6 @@ def test_bulk_to_affinity(sorted_trajectory):
         np.testing.assert_array_equal(actual.site_counts_histogram, legacy.site_counts_histogram)
     np.testing.assert_array_equal(measured.site_counts_histogram, reference.site_counts_histogram)
     np.testing.assert_array_equal(measured.bulk_counts_histogram, reference.bulk_counts_histogram)
-    assert measured.n_peak == reference.n_peak == histogram.argmax()
+    assert measured.n_peak == reference.n_peak == bulk.n_peak
     assert np.isfinite(reference.dG)
     assert measured.dG == reference.dG
