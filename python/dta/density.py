@@ -13,6 +13,7 @@ import numpy as np
 from dta.utils import validate_path, evenly_divided_quotient
 from dta.bin_logic import BinAssignments, PolarBinGrid
 from dta.simulation_data import SimulationData
+from dta.leaflets import LeafletAssignments, leaflet_source
 
 SysInfo = namedtuple('SysInfo', ['NL', 'NB', 'BoxArea', 'ExpBeadDensity', 'DrDtheta'])
 
@@ -108,19 +109,22 @@ def calculate_expected_density(
     data: SimulationData,
     leaflet_id: Literal[1, 2],
     selection: np.ndarray | None = None,
+    *, leaflets: LeafletAssignments | None = None,
 ) -> float:
     """Estimate whole-leaflet bead density in beads per square angstrom.
 
     Parameters
     ----------
     data : SimulationData
-        Export with polarDensityBin leaflet assignments in user2. The final
+        Source trajectory. The final
         exported frame must contain assignments for the full bead selection.
     leaflet_id : int
         1 for outer (user2 = +1), 2 for inner (user2 = -1).
     selection : ndarray, optional
         Boolean mask over exported atoms, before leaflet or radial filtering.
         Defaults to all exported atoms.
+    leaflets : LeafletAssignments, optional
+        Python assignments. Defaults to the exported user2 field.
 
     Returns
     -------
@@ -131,23 +135,22 @@ def calculate_expected_density(
     """
     if leaflet_id not in (1, 2):
         raise ValueError("Expected leaflet_id 1 (outer) or 2 (inner).")
-    if "user2" not in data.user_fields:
-        raise ValueError("Expected leaflet assignments in the exported user2 field.")
-    leaflets = data.user_fields["user2"][-1]
-    if selection is not None:
-        selection = np.asarray(selection)
-        if selection.dtype.kind != "b" or selection.shape != leaflets.shape:
-            raise ValueError("Expected one boolean per exported atom.")
-        leaflets = leaflets[selection]
-    if not np.all((leaflets == 1) | (leaflets == -1)):
-        raise ValueError("Every selected bead needs a final-frame user2 value of +1 or -1.")
+    if selection is None:
+        selection = np.ones(data.coordinates.shape[1], dtype=bool)
+    selection = np.asarray(selection)
+    if selection.dtype.kind != "b" or selection.shape != (data.coordinates.shape[1],):
+        raise ValueError("Expected one boolean per exported atom.")
+    labels, columns = leaflet_source(data, leaflets, selection)
+    final = labels[-1, columns[selection]]
+    if not np.all((final == 1) | (final == -1)):
+        raise ValueError("Every selected bead needs a final-frame leaflet sign of +1 or -1.")
 
     lengths = data.box_lengths[:, :2]
     if not np.all(np.isfinite(lengths) & (lengths > 0)):
         raise ValueError("Expected positive finite box lengths a and b.")
     a, b = lengths.mean(axis=0, dtype=np.float64)
     sign = 1 if leaflet_id == 1 else -1
-    return float(np.count_nonzero(leaflets == sign) / (a * b))
+    return float(np.count_nonzero(final == sign) / (a * b))
 
 
 def calculate_density(avg_counts: np.ndarray, grid: PolarBinGrid) -> np.ndarray:
@@ -209,7 +212,7 @@ class DensityResult:
     Parameters
     ----------
     data : SimulationData
-        Source trajectory with VMD leaflet assignments in user2.
+        Source trajectory used for binning.
     assignments : BinAssignments
         Bins calculated from this trajectory, possibly for a subset of atoms.
     selection : ndarray or None
@@ -217,6 +220,8 @@ class DensityResult:
         been assigned. Pass None to use all atoms in the assignments.
     leaflet_id : int
         1 for outer or 2 for inner.
+    leaflets : LeafletAssignments, optional
+        Reusable Python assignments. Defaults to the exported user2 field.
 
     Attributes
     ----------
@@ -232,18 +237,18 @@ class DensityResult:
     """
 
     def __init__(self, data: SimulationData, assignments: BinAssignments,
-                 selection: np.ndarray | None, leaflet_id: Literal[1, 2]):
+                 selection: np.ndarray | None, leaflet_id: Literal[1, 2], *,
+                 leaflets: LeafletAssignments | None = None):
         rows = assignments.atom_indices
         frames, atoms = data.coordinates.shape[:2]
-        if (assignments.bin_ids.shape[0] != frames or np.any(rows >= atoms)
-                or ("user2" in data.user_fields and data.user_fields["user2"].shape != (frames, atoms))):
+        if assignments.bin_ids.shape[0] != frames or np.any(rows >= atoms):
             raise ValueError("Assignments must match the simulation frames and atom rows.")
         if selection is None:
             selection = np.zeros(atoms, dtype=bool)
             selection[rows] = True
         else:
             selection = np.array(selection, copy=True)
-        expected = calculate_expected_density(data, leaflet_id, selection)
+        expected = calculate_expected_density(data, leaflet_id, selection, leaflets=leaflets)
         selected = selection[rows]
         if np.count_nonzero(selected) != np.count_nonzero(selection):
             raise ValueError("Assignments must cover every selected atom.")
@@ -251,10 +256,14 @@ class DensityResult:
         sign = 1 if leaflet_id == 1 else -1
         # Gather one frame at a time to avoid copying the full user2 trajectory.
         membership = np.empty(assignments.bin_ids.shape, dtype=bool)
-        for frame, labels in enumerate(data.user_fields["user2"]):
-            membership[frame] = selected & (labels[rows] == sign)
+        labels, columns = leaflet_source(data, leaflets, selection)
+        selected_columns = columns[rows[selected]]
+        membership.fill(False)
+        for frame, signs in enumerate(labels):
+            membership[frame, selected] = signs[selected_columns] == sign
         counts = assignments.calculate_binned_counts(membership)
         self._initialize(assignments.grid, counts, expected)
+        self.leaflets = leaflets
         self.record = data.record
         self.selection = selection
         self.leaflet_id = leaflet_id
@@ -265,6 +274,7 @@ class DensityResult:
         counts, grid, info = parse_tcl_dat_file(filepath, bulk=False)
         result = cls.__new__(cls)
         result._initialize(grid, counts, info.ExpBeadDensity)
+        result.leaflets = None
         result.record = result.selection = result.leaflet_id = None
         return result
 
