@@ -6,7 +6,7 @@ from pathlib import Path
 import numpy as np
 import pytest
 
-from dta import LeafletAssignments, load_simulation, read_coordinate_export
+from dta import BulkOccupancy, LeafletAssignments, load_simulation, read_coordinate_export
 from dta.Site import Site, SiteOccupancy
 from dta.SymmetricSite import SymmetricSite
 from dta.bin_logic import BinAssignments
@@ -105,15 +105,22 @@ def test_site_counts(exported_trajectory, suffix, leaflet_id, sign):
     np.testing.assert_array_equal(calculated, original, err_msg=f"{suffix} bin counts")
 
 
-def test_python_leaflet_sorters():
-    """Compare all four rules to VMD, then reproduce both maps without user fields."""
+@pytest.fixture(scope="module")
+def sorted_trajectory():
+    """Recompute local leaflet labels without access to VMD user fields."""
     root = Path(os.environ["DTA_TEST_BUNDLE"] + "-leaflets")
     data = load_simulation(read_coordinate_export(root / "coordinate_export.json"))
     target = data.atom_properties["resname"] == "CDL1"
-    names = data.atom_properties["name"]
     reference = data.user_fields
     data.user_fields = {}
     local = LeafletAssignments.from_local_midplane(data, target, radius=200)
+    return data, target, local, reference
+
+
+def test_python_leaflet_sorters(sorted_trajectory):
+    """Compare all four rules to VMD, then reproduce both maps without user fields."""
+    data, target, local, reference = sorted_trajectory
+    names = data.atom_properties["name"]
     cases = [
         ("user", LeafletAssignments.from_head_tail_heights(
             data, target, head=names == "GL0", tail=names == "GL11"
@@ -133,3 +140,44 @@ def test_python_leaflet_sorters():
         actual = DensityResult(data, assigned, target, leaflet_id, leaflets=local)
         np.testing.assert_array_equal(actual.counts, expected.counts)
         assert round(actual.expected_density, 5) == expected.expected_density
+
+
+def test_bulk_to_affinity(sorted_trajectory):
+    """Compare VMD counts and coordinate-only results through the final affinity.
+
+    ELIC supplies both sets of coordinates for numerical regression only.
+    A scientific bulk reference would use a separate protein-free membrane.
+    """
+    data, target, local, _ = sorted_trajectory
+    grid = BulkOccupancy.grid_for_area(data, area=96)
+    bulk = BulkOccupancy(data, grid, target, leaflets=local, stride=2)
+    path = Path(os.environ["DTA_TEST_BUNDLE"] + "-bulk.out")
+    traces = np.loadtxt(path, dtype=int, ndmin=2)
+    assert traces.shape == (2 * grid.n_bins, 6)
+    expected = traces.reshape(2, grid.n_bins, 6).transpose(2, 0, 1)
+    np.testing.assert_array_equal(bulk.frame_indices, np.arange(0, 11, 2))
+    np.testing.assert_array_equal(bulk.counts, expected)
+    histogram = np.bincount(traces.ravel())
+    np.testing.assert_array_equal(bulk.counts_histogram, histogram)
+    assert histogram[0] > 0 and histogram[1:].sum() > 0
+
+    # Compare the legacy files and the coordinate workflow on the inner M1-M4 site.
+    output = Path(__file__).parent / "MD_files" / "rep1" / "test_vals"
+    original = DensityResult.from_dat_file(output / "regr_test.low.dat")
+    assigned = BinAssignments(original.grid, data.coordinates, np.flatnonzero(target))
+    calculated = DensityResult(data, assigned, target, 2, leaflets=local)
+    base = Site("M1-M4", original.grid, 2)
+    base.bin_coords = [(5, t) for t in range(13, 24)] + [(6, t) for t in range(18, 24)]
+    sites = SymmetricSite(symmetry=5, base_site=base)
+    reference = SiteOccupancy(sites, original, temperature=320)
+    reference.update_bulk_counts_histogram(parse_tcl_dat_file(path, bulk=True)[0])
+    measured = SiteOccupancy(sites, calculated, temperature=320)
+    measured.update_bulk_counts_histogram(bulk)
+    for actual, legacy in zip(measured.occupancies, reference.occupancies, strict=True):
+        np.testing.assert_array_equal(actual.site_counts_over_time, legacy.site_counts_over_time)
+        np.testing.assert_array_equal(actual.site_counts_histogram, legacy.site_counts_histogram)
+    np.testing.assert_array_equal(measured.site_counts_histogram, reference.site_counts_histogram)
+    np.testing.assert_array_equal(measured.bulk_counts_histogram, reference.bulk_counts_histogram)
+    assert measured.n_peak == reference.n_peak == histogram.argmax()
+    assert np.isfinite(reference.dG)
+    assert measured.dG == reference.dG

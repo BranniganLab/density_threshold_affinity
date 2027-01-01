@@ -3,6 +3,7 @@ set DTA_path [file normalize [file join $scriptDir "../TCL/polarDensity_for_DTA.
 source $DTA_path
 if {[info exists ::env(DTA_TEST_BUNDLE)]} {
     source [file join $scriptDir ../TCL/export_coordinates.tcl]
+    source [file join $scriptDir ../accessible_area/utilities/TCL/get_counts.tcl]
 }
 
 
@@ -31,6 +32,34 @@ proc export_leaflet_reference {target output} {
         -first 0 -last $params(end_frame) -user_fields on
 }
 
+# Count patches with VMD on the same frames exported for the leaflet test.
+# Arguments:
+#   target   Sorted lipid selection with full user2 labels.
+#   output   Path for the per-patch count traces.
+# Results:
+#   Rows in outer then inner order, with y varying fastest within each x.
+proc write_bulk_reference {target output} {
+    global params
+    set markers [atomselect top "name PO4" frame 0]
+    lassign [measure minmax $markers] lower upper
+    $markers delete
+    lassign $lower xmin ymin
+    lassign $upper xmax ymax
+    set area 96
+    set width [expr {sqrt($area)}]
+    set stop [expr {$params(end_frame) + 1}]
+    set out [open $output w]
+    foreach sign {1 -1} {
+        for {set x [expr {$xmin + $width}]} {$x < $xmax - $width} {set x [expr {$x + $width}]} {
+            for {set y [expr {$ymin + $width}]} {$y < $ymax - $width} {set y [expr {$y + $width}]} {
+                # The helper declares ymin before xmin. Keep each origin on its intended axis.
+                puts $out [get_count_with_area $area $y $x "($target) and user2 $sign" top 0 $stop 2]
+            }
+        }
+    }
+    close $out
+}
+
 proc load_and_run_test {trajpath groname xtcname config home} {
 	cd $trajpath
 	mol new $groname
@@ -46,6 +75,7 @@ proc load_and_run_test {trajpath groname xtcname config home} {
 			-first $params(start_frame) -last $params(end_frame) -stride $params(dt) \
 			-user_fields on
 		export_leaflet_reference [lindex $params(atomsels) 0] "$::env(DTA_TEST_BUNDLE)-leaflets"
+		write_bulk_reference [lindex $params(atomsels) 0] "$::env(DTA_TEST_BUNDLE)-bulk.out"
 		puts "Coordinate export succeeded"
 	}
 	mol delete top
