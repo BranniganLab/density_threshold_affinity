@@ -7,6 +7,7 @@ from dta.bin_logic import PolarBinGrid, BinAddress, BinAssignments
 from dta.simulation_data import SimulationData
 from dta.density import DensityResult
 from dta.leaflets import leaflet_source
+from dta.bulk import BulkOccupancy
 from dta.visitor_poses import VisitorPoses, extract_visitor_poses
 
 
@@ -181,11 +182,13 @@ class _OccupancyStatistics:
             raise ValueError("A single site has no subunit or replica distribution.")
         return np.std([item.dG for item in self.occupancies], ddof=1)
 
-    def update_bulk_counts_histogram(self, counts_data: np.ndarray) -> None:
-        """Set the same bulk reference for every constituent measurement."""
+    def update_bulk_counts_histogram(self, counts_data: np.ndarray | BulkOccupancy) -> None:
+        """Share a BulkOccupancy histogram or histogram raw 1D counts for each member."""
         if self.occupancies:
             for item in self.occupancies:
                 item.update_bulk_counts_histogram(counts_data)
+        elif isinstance(counts_data, BulkOccupancy):
+            self._bulk_counts_histogram = counts_data.counts_histogram
         else:
             counts = self._validate_counts_data(counts_data, expected_ndim=1)
             self._bulk_counts_histogram = np.bincount(counts)

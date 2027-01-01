@@ -11,6 +11,7 @@ from pathlib import Path
 
 from dta.density import DensityResult, parse_tcl_dat_file, aggregate_density_maps, load_replica_counts
 from dta.Site import Site
+from dta.bulk import BulkOccupancy
 from dta.SymmetricSite import SymmetricSite
 from dta.SiteAcrossReplicas import SiteAcrossReplicas
 
@@ -67,7 +68,7 @@ def test_density_results_match_raw_counts():
     results = [DensityResult.from_dat_file(root / "PC_CL" / rep / "CL.low.dat")
                for rep in ("rep1", "rep2")]
     measured = SiteAcrossReplicas(results, reference.base_site, temperature=320)
-    bulk, _, _ = parse_tcl_dat_file(root / "PC_CL_bulk" / "CL_counts_96.out", bulk=True)
+    bulk = BulkOccupancy.from_dat_file(root / "PC_CL_bulk" / "CL_counts_96.out")
     measured.update_bulk_counts_histogram(bulk)
 
     for actual, expected in zip(measured, reference, strict=True):

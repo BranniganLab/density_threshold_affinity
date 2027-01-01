@@ -232,6 +232,59 @@ For Tcl input, supply the frame-resolved file for the site's leaflet.
 Averaged files lose the count distribution, and the reader cannot check
 leaflet identity for Tcl files.
 
+## Count beads in a bulk membrane
+
+Load the protein-free simulation as its own `SimulationData`. Choose the
+same species and bead names used for the site, building a new mask in the
+bulk export's atom order. Choose the patch area in Å² for one site.
+The accessible area may differ from the geometric area of its bins.
+
+```python
+from dta import BulkOccupancy, LeafletAssignments
+
+atoms = bulk_data.atom_properties
+popc = atoms["resname"] == "POPC"
+phosphates = popc & (atoms["name"] == "PO4")
+labels = LeafletAssignments.from_head_tail_heights(bulk_data, popc)
+patches = BulkOccupancy.grid_for_area(bulk_data, area=96)
+bulk = BulkOccupancy(bulk_data, patches, phosphates, leaflets=labels, stride=10)
+
+occupancy = SiteOccupancy(site, result, temperature=320)
+occupancy.update_bulk_counts_histogram(bulk)
+print(bulk.n_peak, occupancy.dG)
+```
+
+The square grid stays fixed across frames. By default the PO4 positions
+on the first exported frame set its extent. Override `reference` and
+`frame` on `grid_for_area` to change the mask or frame position. As in
+the Tcl workflow, patch origins start one width inside the minimum and
+stop short of the maximum minus one width. Python keeps x and y in order.
+The legacy Tcl helper swaps the two origins, so asymmetric bounds can
+sample different regions. For explicit bounds, pass a grid directly.
+
+```python
+from dta.bin_logic import CartesianBinGrid
+
+patches = CartesianBinGrid(x_min=-48, x_max=48, y_min=-40, y_max=40, n_x=8, n_y=10)
+```
+
+Use a membrane that covers the patches throughout the trajectory.
+Coordinates are not wrapped. Bulk counting excludes beads on patch
+edges as Tcl does. General Cartesian mapping includes lower edges by
+default. Patch IDs vary fastest along y.
+
+`bulk.counts` has axes (sampled frame, leaflet, patch). Leaflet columns
+are outer then inner. `bulk.frame_indices` gives the original frame numbers.
+The histogram pools both leaflets, including every zero count. Omit
+`leaflets` to read user2 on the sampled frames. Only pool leaflets when
+they represent the same bulk reference.
+
+Single sites, symmetric sites and replica groups accept the same
+`BulkOccupancy` or a one-dimensional array of raw counts. They share the
+bulk histogram without pooling extra copies. The caller chooses a matching
+reference. For legacy files, `BulkOccupancy.from_dat_file("CL_counts_96.out")`
+loads flat samples without inferring grid geometry or frame identities.
+
 ## Identify the molecules that visited a site
 
 Keep the simulation and bin assignments used to build the density result.
