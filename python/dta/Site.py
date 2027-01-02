@@ -3,7 +3,7 @@ from __future__ import annotations
 from pathlib import Path
 from typing import TYPE_CHECKING, Literal
 import numpy as np
-from .bead_selection import BeadSelection
+from .bead_selection import Selection
 from dta.utils import calculate_hist_mode, calculate_hist_mean, calculate_dG, aggregate_site_counts_histograms
 from dta.bin_logic import PolarBinGrid, BinAddress, BinAssignments
 from dta.simulation_data import SimulationData
@@ -455,12 +455,12 @@ class SiteOccupancy(_OccupancyStatistics):
             self.unique_visitors = tuple(site.unique_visitors for site in sites)
 
     def get_visitor_coordinates(self, data: SimulationData,
-                                selection: BeadSelection | np.ndarray | None = None) -> dict[str, VisitorPoses]:
+                                selection: Selection | None = None) -> dict[str, VisitorPoses]:
         """Extract one pose per observed molecule and frame, grouped by resname.
 
         Call identify_visitors first. By default, retrieve every exported bead
         of each visitor, including beads outside the site. An optional
-        BeadSelection or boolean mask restricts only the coordinates retrieved.
+        BeadSelection, sequence of criteria, or boolean mask restricts only the coordinates retrieved.
         Molecules with no selected beads are omitted. An empty site returns {}.
 
         For symmetric sites, poses follow subunit order, then visitor_pairs

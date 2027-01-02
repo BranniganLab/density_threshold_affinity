@@ -5,7 +5,7 @@ from dataclasses import FrozenInstanceError
 import numpy as np
 import pytest
 
-from dta import BeadSelection, SimulationData, SimulationRecord
+from dta import BeadSelection, DensityResult, LeafletAssignments, SimulationData, SimulationRecord
 from dta.bin_logic import BinAssignments, PolarBinGrid
 
 
@@ -69,3 +69,48 @@ def test_bin_selection():
         BinAssignments(grid, data.coordinates, marker)
     with pytest.raises(ValueError, match="either"):
         BinAssignments(grid, data, np.array([0]), selection=marker)
+
+
+def test_mixed_leaflets_and_counts():
+    """Infer molecules across species and count overlapping criteria only once."""
+    data = simulation([0, 2, 1, 3, 4, 3])
+    data.atom_properties["name"][4] = "BB"
+    data.atom_properties["name"][5] = "C2"
+    # CL tail mean is 0. Counting GL0 twice would put CL in the outer leaflet.
+    data.coordinates[0, :, 2] = [2, -1, 1, -4, 0, 4]
+    heads = [BeadSelection(resname="CL", name="PO4"), BeadSelection(name="PO4")]
+    tails = (
+        BeadSelection(resname="PC", name="C1"),
+        BeadSelection(resname="CL", name=("GL0", "C2")),
+        BeadSelection(name="GL0"),
+    )
+    labels = LeafletAssignments.from_head_tail_heights(data, heads=heads, tails=tails)
+    np.testing.assert_array_equal(labels.molecule_indices, [0, 1])
+    np.testing.assert_array_equal(labels.labels, [[1, -1]])
+
+    grid = PolarBinGrid(0, 2, 2, 4)
+    assigned = BinAssignments(grid, data, heads)
+    np.testing.assert_array_equal(assigned.atom_indices, [0, 1])
+    reverse = BinAssignments(grid, data, selection=heads[::-1])
+    np.testing.assert_array_equal(reverse.atom_indices, assigned.atom_indices)
+    result = DensityResult(data, assigned, heads, leaflet_id=2, leaflets=labels)
+    np.testing.assert_array_equal(result.selection, [True, True, False, False, False, False])
+    assert result.counts.sum() == 1
+
+
+def test_incomplete_molecules():
+    """Report the missing role and molecule, even if one side matches no beads."""
+    data = simulation([0, 1, 4])
+    heads = BeadSelection(name="PO4")
+    tails = BeadSelection(name="C1")
+    sort = LeafletAssignments.from_head_tail_heights
+    with pytest.raises(ValueError, match="PC.*2.*no tail"):
+        sort(data, heads=heads, tails=tails)
+    with pytest.raises(ValueError, match="PC.*1.*no head"):
+        sort(data, heads=BeadSelection(name="absent"), tails=tails)
+    limited = sort(data, BeadSelection(resid=1), heads=heads, tails=tails)
+    np.testing.assert_array_equal(limited.molecule_indices, [0])
+    with pytest.raises(TypeError, match="BeadSelection"):
+        sort(data, heads=[heads, "PO4"], tails=tails)
+    with pytest.raises(ValueError, match="boolean"):
+        sort(data, heads=np.array([True]), tails=tails)

@@ -10,7 +10,7 @@ from pathlib import Path
 from collections import namedtuple
 from collections.abc import Sequence
 import numpy as np
-from .bead_selection import BeadSelection, selection_mask
+from .bead_selection import Selection, selection_mask
 from dta.utils import validate_path, evenly_divided_quotient
 from dta.bin_logic import BinAssignments, PolarBinGrid
 from dta.simulation_data import SimulationData
@@ -109,7 +109,7 @@ def load_replica_counts(
 def calculate_expected_density(
     data: SimulationData,
     leaflet_id: Literal[1, 2],
-    selection: BeadSelection | np.ndarray | None = None,
+    selection: Selection | None = None,
     *, leaflets: LeafletAssignments | None = None,
 ) -> float:
     """Estimate whole-leaflet bead density in beads per square angstrom.
@@ -121,7 +121,7 @@ def calculate_expected_density(
         exported frame must contain assignments for the full bead selection.
     leaflet_id : int
         1 for outer (user2 = +1), 2 for inner (user2 = -1).
-    selection : BeadSelection or ndarray, optional
+    selection : BeadSelection, sequence of BeadSelection, or ndarray, optional
         Criteria or boolean mask over exported atoms, before leaflet or radial filtering.
         Defaults to all exported atoms.
     leaflets : LeafletAssignments, optional
@@ -216,7 +216,7 @@ class DensityResult:
         Source trajectory used for binning.
     assignments : BinAssignments
         Bins calculated from this trajectory, possibly for a subset of atoms.
-    selection : BeadSelection or ndarray or None
+    selection : BeadSelection, sequence of BeadSelection, or ndarray or None
         Criteria or mask in exported order. Every selected atom must have
         been assigned. Pass None to use all atoms in the assignments.
     leaflet_id : int
@@ -238,7 +238,7 @@ class DensityResult:
     """
 
     def __init__(self, data: SimulationData, assignments: BinAssignments,
-                 selection: BeadSelection | np.ndarray | None, leaflet_id: Literal[1, 2], *,
+                 selection: Selection | None, leaflet_id: Literal[1, 2], *,
                  leaflets: LeafletAssignments | None = None):
         rows = assignments.atom_indices
         frames, atoms = data.coordinates.shape[:2]

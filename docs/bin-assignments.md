@@ -23,6 +23,8 @@ Pass all reduction inputs in assigned column order.
 
 With a loaded simulation, pass a `BeadSelection` directly. DTA resolves
 the criteria against the simulation's atom table in exported row order.
+Anywhere a `BeadSelection` is accepted, you can also pass a list or tuple
+of selections. A bead matching multiple criteria is included only once.
 
 ```python
 from dta import BeadSelection, DensityResult
@@ -118,9 +120,25 @@ po4 = popc & (names == "PO4")
 result = DensityResult(data, assigned, po4, leaflet_id=1, leaflets=leaflets)
 ```
 
+For a mixed membrane, give each species its own criteria. The sorter
+infers the molecules from the union of the head and tail matches. Each
+matched `(resname, resid)` must have at least one head and one tail.
+Molecules matching neither are ignored. Pass an explicit `selection`
+to require coverage of a specific set of molecules.
+
+```python
+from dta import BeadSelection
+
+heads = [BeadSelection(resname="POPC", name="PO4"),
+         BeadSelection(resname="CDL1", name="GL0")]
+tails = [BeadSelection(resname="POPC", name=("C4A", "C4B")),
+         BeadSelection(resname="CDL1", name=("C5A1", "C5B1", "C5A2", "C5B2"))]
+leaflets = LeafletAssignments.from_head_tail_heights(data, heads=heads, tails=tails)
+```
+
 Choose bead names present in your model. The explicit rule compares mean
-head z to mean tail z for each molecule (Tcl 0). To use Tcl 1, omit both
-masks. That rule uses the second bead in export order, or the first for
+head z to mean tail z for each molecule (Tcl 0). To use Tcl 1, supply only the
+molecule selection. That rule uses the second bead in export order, or the first for
 resnames ending in PA, and compares it to the last bead. Use complete
 lipids with the original bead order for this rule.
 

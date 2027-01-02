@@ -5,7 +5,7 @@ from __future__ import annotations
 from pathlib import Path
 
 import numpy as np
-from .bead_selection import BeadSelection, selection_mask
+from .bead_selection import Selection, selection_mask
 
 from .bin_logic import CartesianBinGrid
 from .leaflets import LeafletAssignments, leaflet_source
@@ -16,7 +16,7 @@ from .utils import calculate_hist_mode
 class BulkOccupancy:
     """Count selected beads in fixed rectangular patches of a bulk membrane.
 
-    Supply a BeadSelection or exported atom mask and leaflet assignments
+    Supply a BeadSelection, a sequence of them, or an exported atom mask and leaflet assignments
     covering those molecules. Omit leaflets to use exported user2 signs.
     Sample every stride-th exported frame starting with the first. As in
     get_counts.tcl, beads exactly on patch edges are excluded.
@@ -26,7 +26,7 @@ class BulkOccupancy:
     including empty patches. No trajectory coordinates are retained.
     """
 
-    def __init__(self, data: SimulationData, grid: CartesianBinGrid, selection: BeadSelection | np.ndarray,
+    def __init__(self, data: SimulationData, grid: CartesianBinGrid, selection: Selection,
                  *, leaflets: LeafletAssignments | None = None, stride: int = 1):
         if not isinstance(grid, CartesianBinGrid):
             raise TypeError("grid must be a CartesianBinGrid.")
@@ -60,7 +60,7 @@ class BulkOccupancy:
 
     @staticmethod
     def grid_for_area(data: SimulationData, area: float, *,
-                      reference: BeadSelection | np.ndarray | None = None, frame: int = 0) -> CartesianBinGrid:
+                      reference: Selection | None = None, frame: int = 0) -> CartesianBinGrid:
         """Tile square patches of the requested area (Å²) using Tcl's margins.
 
         Use the xy extent of PO4 beads or a custom reference selection at one

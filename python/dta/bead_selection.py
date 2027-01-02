@@ -1,5 +1,6 @@
 """Reusable criteria for selecting exported beads across simulations."""
 
+from collections.abc import Sequence
 from dataclasses import dataclass
 from numbers import Integral
 
@@ -50,8 +51,26 @@ class BeadSelection:
         return mask
 
 
-def selection_mask(data: SimulationData, selection: BeadSelection | np.ndarray) -> np.ndarray:
-    """Resolve criteria or pass through an existing mask for caller validation."""
+Criteria = BeadSelection | Sequence[BeadSelection]
+Selection = Criteria | np.ndarray
+
+
+def is_criteria(value: object) -> bool:
+    """Distinguish bead criteria from positional atom indices and masks."""
+    return isinstance(value, BeadSelection) or (
+        isinstance(value, Sequence) and any(isinstance(item, BeadSelection) for item in value)
+    )
+
+
+def selection_mask(data: SimulationData, selection: Selection) -> np.ndarray:
+    """Union criteria in export order, or pass through a mask for caller validation."""
     if isinstance(selection, BeadSelection):
         return selection.apply(data)
+    if is_criteria(selection):
+        mask = np.zeros(data.coordinates.shape[1], dtype=bool)
+        for item in selection:
+            if not isinstance(item, BeadSelection):
+                raise TypeError("Every item in a selection union must be a BeadSelection.")
+            mask |= item.apply(data)
+        return mask
     return np.asarray(selection)

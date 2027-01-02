@@ -7,7 +7,7 @@ from dataclasses import dataclass
 
 import numpy as np
 
-from ..bead_selection import BeadSelection
+from ..bead_selection import Criteria, is_criteria, selection_mask
 from ..simulation_data import SimulationData
 from .polar_grid import PolarBinGrid
 from .utils import BinAddress
@@ -24,11 +24,11 @@ class BinAssignments:
     coordinates : SimulationData or ndarray
         Loaded simulation or prepared coordinates of shape (frames, atoms, 3). The positive x axis
         defines zero azimuth. Only x and y are used.
-    atom_indices : ndarray or BeadSelection, optional
+    atom_indices : ndarray or BeadSelection or sequence of BeadSelection, optional
         Unique row positions to assign in the input atom axis. Defaults to all
         rows. These positions are independent of the original VMD atom numbers.
-        For a simulation, a BeadSelection selects rows in exported order.
-    selection : BeadSelection, optional
+        For a simulation, one or more criteria select rows in exported order.
+    selection : BeadSelection or sequence of BeadSelection, optional
         Keyword alternative to passing criteria as the third argument.
 
     Attributes
@@ -48,18 +48,18 @@ class BinAssignments:
     bin_ids: np.ndarray
 
     def __init__(self, grid: PolarBinGrid, coordinates: SimulationData | np.ndarray,
-                 atom_indices: np.ndarray | BeadSelection | None = None, *,
-                 selection: BeadSelection | None = None) -> None:
+                 atom_indices: np.ndarray | Criteria | None = None, *,
+                 selection: Criteria | None = None) -> None:
         if selection is not None:
             if atom_indices is not None:
                 raise ValueError("Supply either atom_indices or selection, not both.")
-            if not isinstance(selection, BeadSelection):
-                raise TypeError("selection must be a BeadSelection.")
+            if not is_criteria(selection):
+                raise TypeError("selection must be a BeadSelection or a nonempty sequence of them.")
             atom_indices = selection
-        if isinstance(atom_indices, BeadSelection):
+        if is_criteria(atom_indices):
             if not isinstance(coordinates, SimulationData):
                 raise TypeError("A BeadSelection requires SimulationData with atom properties.")
-            atom_indices = np.flatnonzero(atom_indices.apply(coordinates))
+            atom_indices = np.flatnonzero(selection_mask(coordinates, atom_indices))
         if isinstance(coordinates, SimulationData):
             coordinates = coordinates.coordinates
         xyz = np.asarray(coordinates)

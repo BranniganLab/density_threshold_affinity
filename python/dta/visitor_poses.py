@@ -3,7 +3,7 @@
 from dataclasses import dataclass
 
 import numpy as np
-from .bead_selection import BeadSelection, selection_mask
+from .bead_selection import Selection, selection_mask
 
 from .simulation_data import SimulationData
 
@@ -56,7 +56,7 @@ class VisitorPoses:
 
 
 def extract_visitor_poses(data: SimulationData, pairs_by_site: tuple[np.ndarray, ...],
-                          selection: BeadSelection | np.ndarray | None) -> dict[str, VisitorPoses]:
+                          selection: Selection | None) -> dict[str, VisitorPoses]:
     """Gather coordinates from the exported rows of visiting molecules only."""
     molecules = data.molecule_indices
     if selection is not None:
