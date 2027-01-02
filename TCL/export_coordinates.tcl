@@ -306,7 +306,7 @@ proc validateCoordinateExport {directory expectedOutput atoms frames} {
 # Results:
 #   Return the number of atom rows written, excluding the header.
 proc writeAtomProperties {channel sel} {
-    set fields {index resid residue fragment resname name chain segname mass occupancy}
+    set fields {index resid fragment resname name chain segname mass occupancy}
     puts $channel [join $fields ,]
     set atoms 0
     foreach row [$sel get $fields] {

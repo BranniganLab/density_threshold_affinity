@@ -11,7 +11,7 @@
     "test_files/MD_files/rep1/example.xtc"
   ],
   "selection": "CDL1 and TMD backbone",
-  "preparation": "Prepared from XTC with MDTraj and NumPy. Mass unavailable. Residue indices local, fragment unknown. Centered TMD backbone and fit to frame 0. Whole lipids by GL0.",
+  "preparation": "Prepared from XTC with MDTraj and NumPy. Mass unavailable. Fragment unknown. Centered TMD backbone and fit to frame 0. Whole lipids by GL0.",
   "first": 0,
   "last": 10,
   "stride": 1,

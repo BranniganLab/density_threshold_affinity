@@ -64,7 +64,7 @@ proc mock {op args} {
                 return $result
             }
             if {$::selection eq "shortAtoms"} {return {}}
-            return {{2 9 11 8 PC PO4 {} MEM 72 0} {7 9 12 9 PC BB B {A,"B} 72 1}}
+            return {{2 9 8 PC PO4 {} MEM 72 0} {7 9 9 PC BB B {A,"B} 72 1}}
         }
         delete {unset ::selection}
     }
@@ -113,7 +113,7 @@ class TestCoordinateExport(unittest.TestCase):
         with (self.out / "atom_properties.csv").open() as stream:
             atoms = list(csv.DictReader(stream))
         self.assertEqual([a["index"] for a in atoms], ["2", "7"])
-        self.assertEqual([a["residue"] for a in atoms], ["11", "12"])
+        self.assertNotIn("residue", atoms[0])
         self.assertEqual(atoms[1]["segname"], 'A,"B')
         with (self.out / "frame_properties.csv").open() as stream:
             frames = list(csv.DictReader(stream))

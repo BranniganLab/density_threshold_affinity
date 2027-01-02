@@ -104,7 +104,7 @@ def load_simulation(record: SimulationRecord) -> SimulationData:
 
     properties = {}
     for name, values in tables["atom_properties"].items():
-        if name in ("index", "resid", "residue", "fragment"):
+        if name in ("index", "resid", "fragment"):
             dtype = np.int64
         elif name in ("mass", "occupancy"):
             dtype = np.float64

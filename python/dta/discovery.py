@@ -125,7 +125,7 @@ def _read_export_tables(
             "atom_properties",
             "resname",
             atoms,
-            "index resid residue fragment resname name chain segname mass occupancy",
+            "index resid fragment resname name chain segname mass occupancy",
         ),
         ("frame_properties", "frame", frames, "frame a b c"),
     ):
@@ -136,10 +136,10 @@ def _read_export_tables(
             if missing or len(set(header)) != len(header):
                 raise ValueError(f"Missing or duplicate columns in {role}: {header}")
             if tables is not None:
-                table = tables[role] = {name: [] for name in header}
+                table = tables[role] = {name: [] for name in header if name != "residue"}
             index = header.index(column)
             if role == "atom_properties":
-                residue_index = header.index("residue")
+                resid_index = header.index("resid")
                 name_index = header.index("name")
             else:
                 length_indices = [header.index(axis) for axis in ("a", "b", "c")]
@@ -152,9 +152,9 @@ def _read_export_tables(
                 if len(row) != len(header):
                     raise ValueError(f"Malformed {role} row {count}")
                 if role == "atom_properties":
-                    # VMD's residue index distinguishes repeated resid values.
+                    # Match the (resname, resid) identity used by SimulationData.
                     resname = row[index]
-                    residues.setdefault(resname, set()).add(int(row[residue_index]))
+                    residues.setdefault(resname, set()).add(int(row[resid_index]))
                     names.setdefault(resname, set()).add(row[name_index])
                 elif int(row[index]) != first + (count - 1) * stride:
                     raise ValueError(f"Unexpected frame at row {count}")
@@ -167,7 +167,8 @@ def _read_export_tables(
                         raise ValueError(f"Invalid box length at frame {row[index]}")
                 if tables is not None:
                     for name, value in zip(header, row):
-                        table[name].append(value)
+                        if name in table:
+                            table[name].append(value)
             if count != expected:
                 raise ValueError(f"Expected {expected} rows in {role}, found {count}")
     return (

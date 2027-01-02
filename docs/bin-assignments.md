@@ -25,8 +25,7 @@ Pass all reduction inputs in assigned column order.
 
 For a loaded simulation `data`, each distinct `(resname, resid)` pair gets
 one integer index in order of first appearance. For example, POPC 12 and
-CHOL 12 are different molecules. All beads of POPC 12 share one index,
-even if VMD gave them different `residue` values. Only use this grouping
+CHOL 12 are different molecules. All beads of POPC 12 share one index. Only use this grouping
 when each pair identifies a single molecule across all exported segments.
 
 The first lookup builds the mapping for the entire export. Selecting beads

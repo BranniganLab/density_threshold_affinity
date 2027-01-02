@@ -89,10 +89,10 @@ class SimulationRecord:
         counts = self.contents.get("residue_counts")
         atom_names = self.contents.get("atom_names")
         if isinstance(counts, Mapping) and counts and isinstance(atom_names, Mapping):
-            lines.append("Residue | Count | Atom names")
-            for residue in sorted(counts):
-                names = format_names(atom_names.get(residue))
-                lines.append(f"{residue} | {counts[residue]} | {names}")
+            lines.append("Resname | Unique resids | Atom names")
+            for resname in sorted(counts):
+                names = format_names(atom_names.get(resname))
+                lines.append(f"{resname} | {counts[resname]} | {names}")
         lines.extend(f"{key}: {value}" for key, value in self.metadata.items())
         return "\n".join(lines)
 

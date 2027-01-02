@@ -11,7 +11,7 @@
     "test_files/MD_files/PC_CL_bulk/example.xtc"
   ],
   "selection": "CDL1 and POPC PO4",
-  "preparation": "Prepared from XTC with MDTraj and NumPy. Mass unavailable. Residue indices local, fragment unknown. Original box coordinates.",
+  "preparation": "Prepared from XTC with MDTraj and NumPy. Mass unavailable. Fragment unknown. Original box coordinates.",
   "first": 0,
   "last": 10,
   "stride": 1,

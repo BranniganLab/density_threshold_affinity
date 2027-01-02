@@ -54,12 +54,11 @@ group runs in a `ReplicaSet` named `3:1 PC:CL Open`.
 The summary uses only stored properties. `User fields: None exported` means
 that user field export was disabled or all selected values were zero.
 
-`record.contents["residue_counts"]["CL"]` counts distinct VMD `residue`
-indices represented by CL atoms, even if their `resid` values repeat.
-`record.contents["atom_names"]["CL"]` lists the unique exported atom or bead
-names across those residues. Partial selections can omit residues or beads.
-One molecule can also contain multiple residues, so these counts alone do
-not establish molecular composition.
+`record.contents["residue_counts"]["CL"]` counts distinct `resid` values
+among exported CL beads. Each lipid must have a unique `(resname, resid)`
+pair across chains and segments. Repeated identifiers within a species
+are counted once. This can undercount protein residues across chains.
+`record.contents["atom_names"]["CL"]` lists the unique exported bead names.
 
 ## Inspect a selection before adding it
 

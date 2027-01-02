@@ -110,9 +110,9 @@ if "user_fields" in files:
 print(int(frames[0]["frame"]), int(atoms[0]["index"]), xyz[0, 0])
 ```
 
-- `atom_properties.csv` records VMD index, resid, residue, fragment, resname, name,
-  chain, segname, mass and occupancy. Use residue for a single-residue lipid
-  when resid repeats. Fragment groups depend on the bonds known to VMD.
+- `atom_properties.csv` records VMD index, resid, fragment, resname, name,
+  chain, segname, mass and occupancy. Each lipid must have a unique (resname, resid) pair.
+  Fragment groups depend on the bonds known to VMD.
 - `frame_properties.csv` contains `frame,a,b,c` — the loaded VMD frame index
   and the three box lengths in Å.
 - `coordinates.bin` stores headerless little-endian float32 values in Å.

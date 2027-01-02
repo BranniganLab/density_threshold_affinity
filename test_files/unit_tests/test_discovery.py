@@ -41,8 +41,8 @@ def make_export(root, user=False):
         "axes": "xyz",
     }
     (root / "atoms.csv").write_text(
-        "index,resid,residue,fragment,resname,name,chain,segname,mass,occupancy\n"
-        '1,1,0,0,PC,PO4,A,"A,1",72,0\n2,2,1,1,CL,BB,B,B,72,1\n'
+        "index,resid,fragment,resname,name,chain,segname,mass,occupancy\n"
+        '1,1,0,PC,PO4,A,"A,1",72,0\n2,2,1,CL,BB,B,B,72,1\n'
     )
     (root / "frames.csv").write_text(
         "frame,a,b,c\n"
@@ -212,7 +212,7 @@ def test_incomplete_search(tmp_path):
 
 
 def test_exported_residue_summary(tmp_path):
-    """Count VMD residues once across beads and repeated topology residue IDs."""
+    """Count distinct resid values within each resname, including shared IDs across species."""
     path = make_export(tmp_path / "rep1", user=True)
     data = json.loads(path.read_text())
     data.update(n_atoms=5, shape=[2, 5, 3], user_shape=[2, 5, 4])
@@ -220,9 +220,9 @@ def test_exported_residue_summary(tmp_path):
     (path.parent / "xyz.bin").write_bytes(bytes(120))
     (path.parent / "values.bin").write_bytes(bytes(160))
     with (path.parent / "atoms.csv").open("a") as stream:
-        stream.write("3,1,0,0,PC,NC3,A,A,72,0\n")
-        stream.write("4,1,2,2,PC,PO4,B,B,72,0\n")
-        stream.write("5,1,2,2,PC,NC3,B,B,72,0\n")
+        stream.write("3,1,0,PC,NC3,A,A,72,0\n")
+        stream.write("4,2,2,PC,PO4,B,B,72,0\n")
+        stream.write("5,2,2,PC,NC3,B,B,72,0\n")
 
     record = read_coordinate_export(path)
     assert record.contents["residue_counts"] == {"PC": 2, "CL": 1}
@@ -318,7 +318,7 @@ def test_load_simulation(tmp_path):
     np.testing.assert_array_equal(atoms["segname"], ["A,1", "B"])
     np.testing.assert_array_equal(atoms["index"], [1, 2])
     np.testing.assert_array_equal(atoms["resid"], [1, 2])
-    np.testing.assert_array_equal(atoms["residue"], [0, 1])
+    assert "residue" not in atoms
     assert atoms["fragment"].dtype.kind == "i"
     assert atoms["mass"].dtype.kind == atoms["occupancy"].dtype.kind == "f"
     np.testing.assert_array_equal(data.coordinates[:, atoms["name"] == "PO4"], xyz[:, :1])
@@ -368,7 +368,7 @@ def test_load_invalid_atom_property(tmp_path):
 @pytest.mark.parametrize("before, after", [
     ("PO4", "NC3"),
     ("PC", "PE"),
-    ("2,2,1,1", "2,2,0,1"),
+    ("2,2,1", "2,1,1"),
 ])
 def test_load_changed_atom_summary(tmp_path, before, after):
     """Reject changed bead names, residue names or distinct residue counts."""
@@ -382,10 +382,22 @@ def test_load_changed_atom_summary(tmp_path, before, after):
         load_simulation(record)
 
 
-def test_load_renumbered_residue(tmp_path):
+def test_load_renumbered_resid(tmp_path):
     """Renumbering a residue can leave every cached summary unchanged."""
     path = make_export(tmp_path / "run")
     record = read_coordinate_export(path)
     atoms = path.parent / "atoms.csv"
-    atoms.write_text(atoms.read_text().replace("2,2,1,1", "2,2,7,1"))
-    np.testing.assert_array_equal(load_simulation(record).atom_properties["residue"], [0, 7])
+    atoms.write_text(atoms.read_text().replace("2,2,1", "2,7,1"))
+    np.testing.assert_array_equal(load_simulation(record).atom_properties["resid"], [1, 7])
+
+
+def test_ignore_obsolete_atom_column(tmp_path):
+    """Older exports can split one lipid across several VMD indices."""
+    path = make_export(tmp_path / "run")
+    atoms = path.parent / "atoms.csv"
+    header, first, second = atoms.read_text().splitlines()
+    second = second.replace("2,2,1,CL", "2,1,1,PC")
+    atoms.write_text(f"{header},residue\n{first},11\n{second},12\n")
+    record = read_coordinate_export(path)
+    assert record.contents["residue_counts"] == {"PC": 1}
+    assert "residue" not in load_simulation(record).atom_properties

@@ -16,7 +16,6 @@ def mixture():
         atom_properties={
             "resname": np.array(["POPC", "CHOL", "POPC", "POPC", "CHOL", "POPC"]),
             "resid": np.array([12, 12, 12, 8, 12, 12]),
-            "residue": np.arange(6),
             "name": np.array(["NC3", "ROH", "PO4", "PO4", "R1", "C1A"]),
         },
         frame_indices=np.arange(2),
@@ -26,7 +25,7 @@ def mixture():
 
 
 def test_molecule_lookup(mixture):
-    """First occurrence sets the index, independent of bead and VMD residue."""
+    """First occurrence sets the index, independent of bead name."""
     assert mixture.molecule_keys == (("POPC", 12), ("CHOL", 12), ("POPC", 8))
     indices = mixture.molecule_indices
     np.testing.assert_array_equal(indices, [0, 1, 0, 2, 1, 0])
