@@ -10,6 +10,7 @@ __all__ = ["__version__",
     "SimulationRecord",
     "SimulationData",
     "LeafletAssignments",
+    "BeadSelection",
     "BulkOccupancy",
     "DensityResult",
     "load_simulation",
@@ -39,4 +40,5 @@ from .manifest import SimulationManifest
 from .discovery import discover_simulations, read_coordinate_export
 from .simulation_data import SimulationData, load_simulation
 from .leaflets import LeafletAssignments
+from .bead_selection import BeadSelection
 from .bulk import BulkOccupancy

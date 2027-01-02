@@ -5,6 +5,7 @@ from __future__ import annotations
 from typing import Literal
 
 import numpy as np
+from .bead_selection import BeadSelection, selection_mask
 from scipy.spatial import cKDTree
 
 from .simulation_data import SimulationData
@@ -14,7 +15,7 @@ class LeafletAssignments:
     """Per-frame leaflet signs for selected molecules in one simulation.
 
     Use from_head_tail_heights, from_reference_height or from_local_midplane. Each method
-    takes a boolean selection in exported atom order. Every bead of a
+    accepts BeadSelection criteria or boolean masks. Every bead of a
     selected molecule inherits its sign, including beads outside the grid.
     Signs are +1 for outer and -1 for inner. Ties go to the outer leaflet.
 
@@ -46,19 +47,19 @@ class LeafletAssignments:
             array.setflags(write=False)
 
     @classmethod
-    def from_head_tail_heights(cls, data: SimulationData, selection: np.ndarray, *,
-                               head: np.ndarray | None = None,
-                               tail: np.ndarray | None = None) -> LeafletAssignments:
+    def from_head_tail_heights(cls, data: SimulationData, selection: BeadSelection | np.ndarray, *,
+                               head: BeadSelection | np.ndarray | None = None,
+                               tail: BeadSelection | np.ndarray | None = None) -> LeafletAssignments:
         """Compare mean head and tail z for each molecule (Tcl 0 and 1).
 
-        Supply both head and tail masks over all exported atoms, or omit
+        Supply both head and tail selections over all exported atoms, or omit
         both to compare the second exported bead (first for names ending
         in PA) to the last. Export complete lipids for automatic sorting.
         The selection identifies molecules, independently of these masks.
         """
         target = _Targets(data, selection)
         if (head is None) != (tail is None):
-            raise ValueError("Supply both head and tail masks or neither.")
+            raise ValueError("Supply both head and tail selections or neither.")
         ids = target.molecule_indices
         rows = np.flatnonzero(np.isin(data.molecule_indices, ids))
         if head is None:
@@ -81,8 +82,8 @@ class LeafletAssignments:
         return cls(data, target.molecule_indices, target.labels)
 
     @classmethod
-    def from_reference_height(cls, data: SimulationData, selection: np.ndarray, *,
-                              reference: np.ndarray | None = None) -> LeafletAssignments:
+    def from_reference_height(cls, data: SimulationData, selection: BeadSelection | np.ndarray, *,
+                              reference: BeadSelection | np.ndarray | None = None) -> LeafletAssignments:
         """Compare each selected lipid COM z to zero or a reference COM (Tcl 2).
 
         Both centers of mass use only the exported beads in their respective
@@ -99,8 +100,8 @@ class LeafletAssignments:
         return cls(data, target.molecule_indices, target.labels)
 
     @classmethod
-    def from_local_midplane(cls, data: SimulationData, selection: np.ndarray, *,
-                            radius: float, reference: np.ndarray | None = None,
+    def from_local_midplane(cls, data: SimulationData, selection: BeadSelection | np.ndarray, *,
+                            radius: float, reference: BeadSelection | np.ndarray | None = None,
                             geometry: Literal["3d", "xy"] = "3d") -> LeafletAssignments:
         """Compare each selected lipid COM z to a local reference COM (Tcl 3).
 
@@ -161,7 +162,7 @@ class LeafletAssignments:
 class _Targets:
     """Temporary row groups for frame-wise reductions."""
 
-    def __init__(self, data: SimulationData, selection: np.ndarray):
+    def __init__(self, data: SimulationData, selection: BeadSelection | np.ndarray):
         self.rows = _select(data, selection)
         self.molecule_indices, self.groups = np.unique(
             data.molecule_indices[self.rows], return_inverse=True
@@ -191,7 +192,7 @@ class _Targets:
 
 def _select(data, mask):
     """Return the exported rows of a nonempty boolean selection."""
-    mask = np.asarray(mask)
+    mask = selection_mask(data, mask)
     if mask.dtype.kind != "b" or mask.shape != (data.coordinates.shape[1],):
         raise ValueError("Expected one boolean per exported atom.")
     rows = np.flatnonzero(mask)

@@ -5,6 +5,7 @@ from __future__ import annotations
 from pathlib import Path
 
 import numpy as np
+from .bead_selection import BeadSelection, selection_mask
 
 from .bin_logic import CartesianBinGrid
 from .leaflets import LeafletAssignments, leaflet_source
@@ -15,7 +16,7 @@ from .utils import calculate_hist_mode
 class BulkOccupancy:
     """Count selected beads in fixed rectangular patches of a bulk membrane.
 
-    Supply a boolean selection in exported atom order and leaflet assignments
+    Supply a BeadSelection or exported atom mask and leaflet assignments
     covering those molecules. Omit leaflets to use exported user2 signs.
     Sample every stride-th exported frame starting with the first. As in
     get_counts.tcl, beads exactly on patch edges are excluded.
@@ -25,13 +26,13 @@ class BulkOccupancy:
     including empty patches. No trajectory coordinates are retained.
     """
 
-    def __init__(self, data: SimulationData, grid: CartesianBinGrid, selection: np.ndarray,
+    def __init__(self, data: SimulationData, grid: CartesianBinGrid, selection: BeadSelection | np.ndarray,
                  *, leaflets: LeafletAssignments | None = None, stride: int = 1):
         if not isinstance(grid, CartesianBinGrid):
             raise TypeError("grid must be a CartesianBinGrid.")
         if isinstance(stride, bool) or not isinstance(stride, int) or stride < 1:
             raise ValueError("stride must be a positive integer.")
-        selection = np.asarray(selection)
+        selection = selection_mask(data, selection)
         if selection.dtype.kind != "b" or selection.shape != (data.coordinates.shape[1],):
             raise ValueError("Expected one boolean per exported atom.")
         if not selection.any() or not len(data.coordinates):
@@ -59,10 +60,10 @@ class BulkOccupancy:
 
     @staticmethod
     def grid_for_area(data: SimulationData, area: float, *,
-                      reference: np.ndarray | None = None, frame: int = 0) -> CartesianBinGrid:
+                      reference: BeadSelection | np.ndarray | None = None, frame: int = 0) -> CartesianBinGrid:
         """Tile square patches of the requested area (Å²) using Tcl's margins.
 
-        Use the xy extent of PO4 beads or a custom reference mask at one
+        Use the xy extent of PO4 beads or a custom reference selection at one
         exported frame position. Start one patch width inside each minimum
         and stop before the origin reaches the maximum minus one width.
         """
@@ -70,7 +71,7 @@ class BulkOccupancy:
             raise ValueError("Patch area must be positive and finite.")
         if reference is None:
             reference = data.atom_properties["name"] == "PO4"
-        reference = np.asarray(reference)
+        reference = selection_mask(data, reference)
         if (reference.dtype.kind != "b" or reference.shape != (data.coordinates.shape[1],)
                 or not reference.any()):
             raise ValueError("Provide a nonempty reference mask or export PO4 beads.")

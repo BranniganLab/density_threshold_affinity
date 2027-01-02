@@ -10,6 +10,7 @@ from pathlib import Path
 from collections import namedtuple
 from collections.abc import Sequence
 import numpy as np
+from .bead_selection import BeadSelection, selection_mask
 from dta.utils import validate_path, evenly_divided_quotient
 from dta.bin_logic import BinAssignments, PolarBinGrid
 from dta.simulation_data import SimulationData
@@ -108,7 +109,7 @@ def load_replica_counts(
 def calculate_expected_density(
     data: SimulationData,
     leaflet_id: Literal[1, 2],
-    selection: np.ndarray | None = None,
+    selection: BeadSelection | np.ndarray | None = None,
     *, leaflets: LeafletAssignments | None = None,
 ) -> float:
     """Estimate whole-leaflet bead density in beads per square angstrom.
@@ -120,8 +121,8 @@ def calculate_expected_density(
         exported frame must contain assignments for the full bead selection.
     leaflet_id : int
         1 for outer (user2 = +1), 2 for inner (user2 = -1).
-    selection : ndarray, optional
-        Boolean mask over exported atoms, before leaflet or radial filtering.
+    selection : BeadSelection or ndarray, optional
+        Criteria or boolean mask over exported atoms, before leaflet or radial filtering.
         Defaults to all exported atoms.
     leaflets : LeafletAssignments, optional
         Python assignments. Defaults to the exported user2 field.
@@ -137,7 +138,7 @@ def calculate_expected_density(
         raise ValueError("Expected leaflet_id 1 (outer) or 2 (inner).")
     if selection is None:
         selection = np.ones(data.coordinates.shape[1], dtype=bool)
-    selection = np.asarray(selection)
+    selection = selection_mask(data, selection)
     if selection.dtype.kind != "b" or selection.shape != (data.coordinates.shape[1],):
         raise ValueError("Expected one boolean per exported atom.")
     labels, columns = leaflet_source(data, leaflets, selection)
@@ -215,8 +216,8 @@ class DensityResult:
         Source trajectory used for binning.
     assignments : BinAssignments
         Bins calculated from this trajectory, possibly for a subset of atoms.
-    selection : ndarray or None
-        Boolean mask in exported atom order. Every selected atom must have
+    selection : BeadSelection or ndarray or None
+        Criteria or mask in exported order. Every selected atom must have
         been assigned. Pass None to use all atoms in the assignments.
     leaflet_id : int
         1 for outer or 2 for inner.
@@ -237,7 +238,7 @@ class DensityResult:
     """
 
     def __init__(self, data: SimulationData, assignments: BinAssignments,
-                 selection: np.ndarray | None, leaflet_id: Literal[1, 2], *,
+                 selection: BeadSelection | np.ndarray | None, leaflet_id: Literal[1, 2], *,
                  leaflets: LeafletAssignments | None = None):
         rows = assignments.atom_indices
         frames, atoms = data.coordinates.shape[:2]
@@ -247,7 +248,7 @@ class DensityResult:
             selection = np.zeros(atoms, dtype=bool)
             selection[rows] = True
         else:
-            selection = np.array(selection, copy=True)
+            selection = selection_mask(data, selection).copy()
         expected = calculate_expected_density(data, leaflet_id, selection, leaflets=leaflets)
         selected = selection[rows]
         if np.count_nonzero(selected) != np.count_nonzero(selection):
