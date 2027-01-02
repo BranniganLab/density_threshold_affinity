@@ -1,3 +1,4 @@
 python/build/
 *__pycache__*
 *egg-info*
+/python/coordinate_dta_results/

@@ -1,0 +1,29 @@
+{
+  "format": "coordinate_export",
+  "format_version": 2,
+  "files": {
+    "atom_properties": "atom_properties.csv",
+    "frame_properties": "frame_properties.csv",
+    "coordinates": "coordinates.bin"
+  },
+  "source_files": [
+    "test_files/MD_files/PC_CL_bulk/example.gro",
+    "test_files/MD_files/PC_CL_bulk/example.xtc"
+  ],
+  "selection": "CDL1 and POPC PO4",
+  "preparation": "Prepared from XTC with MDTraj and NumPy. Mass unavailable. Residue indices local, fragment unknown. Original box coordinates.",
+  "first": 0,
+  "last": 10,
+  "stride": 1,
+  "n_atoms": 4698,
+  "n_frames": 11,
+  "dtype": "<f4",
+  "shape": [
+    11,
+    4698,
+    3
+  ],
+  "order": "C",
+  "axes": "xyz",
+  "length_unit": "angstrom"
+}
