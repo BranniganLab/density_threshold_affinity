@@ -150,24 +150,38 @@ def test_affinity_with_saved_bulk_counts(sorted_trajectory):
 
 def test_bulk_to_affinity(sorted_trajectory):
     """Use only the separate protein-free PC/CL trajectory for bulk sampling."""
-    if not (Path(__file__).parent / "MD_files" / "PC_CL_bulk").is_dir():
-        pytest.skip("Protein-free PC_CL_bulk/example.gro and example.xtc not installed")
     root = Path(os.environ["DTA_TEST_BUNDLE"] + "-bulk")
     data = load_simulation(read_coordinate_export(root / "coordinate_export.json"))
     assert not data.user_fields
     target = data.atom_properties["resname"] == "CDL1"
-    labels = LeafletAssignments.from_head_tail_heights(data, target)
-    grid = BulkOccupancy.grid_for_area(data, area=96)
-    bulk = BulkOccupancy(data, grid, target, leaflets=labels, stride=2)
+    names = data.atom_properties["name"]
+    labels = LeafletAssignments.from_head_tail_heights(
+        data, target, head=names == "GL0", tail=np.isin(names, ["C5A1", "C5B1", "C5A2", "C5B2"])
+    )
+    # The last frame defines the PO4 bounds used for the saved bulk counts.
+    grid = BulkOccupancy.grid_for_area(data, area=96, frame=-1)
+    bulk = BulkOccupancy(data, grid, target & (names == "GL0"), leaflets=labels)
     path = Path(os.environ["DTA_TEST_BUNDLE"] + "-bulk.out")
     traces = np.loadtxt(path, dtype=int, ndmin=2)
-    assert traces.shape == (2 * grid.n_bins, 6)
-    expected = traces.reshape(2, grid.n_bins, 6).transpose(2, 0, 1)
-    np.testing.assert_array_equal(bulk.frame_indices, np.arange(0, 11, 2))
+    assert traces.shape == (2 * grid.n_bins, 11)
+    expected = traces.reshape(2, grid.n_bins, 11).transpose(2, 0, 1)
+    np.testing.assert_array_equal(bulk.frame_indices, np.arange(11))
     np.testing.assert_array_equal(bulk.counts, expected)
     histogram = np.bincount(traces.ravel())
     np.testing.assert_array_equal(bulk.counts_histogram, histogram)
     assert histogram[0] > 0 and histogram[1:].sum() > 0
+
+    # Original XTC frames 651, 661, ..., 741 are saved columns 15 through 24.
+    # Legacy files iterate x fastest. Only transpose for this file comparison.
+    saved_dir = Path(__file__).parent / "sample_tcl_outputs" / "PC_CL_bulk"
+    for area in (96, 85):
+        patches = BulkOccupancy.grid_for_area(data, area=area, frame=-1)
+        result = bulk if area == 96 else BulkOccupancy(
+            data, patches, target & (names == "GL0"), leaflets=labels
+        )
+        legacy = np.loadtxt(saved_dir / f"CL_counts_{area}.out", dtype=int)
+        rows = result.counts.reshape(11, 2, *patches.shape).transpose(1, 3, 2, 0)
+        np.testing.assert_array_equal(rows.reshape(-1, 11)[:, :10], legacy[:, 15:25])
 
     check_affinity(sorted_trajectory, path, bulk)
 

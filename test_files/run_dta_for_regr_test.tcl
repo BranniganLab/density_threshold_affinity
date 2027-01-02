@@ -40,7 +40,7 @@ proc export_leaflet_reference {target output} {
 #   Rows in outer then inner order, with y varying fastest within each x.
 proc write_bulk_reference {target output} {
     global params
-    set markers [atomselect top "name PO4" frame 0]
+    set markers [atomselect top "name PO4" frame $params(end_frame)]
     lassign [measure minmax $markers] lower upper
     $markers delete
     lassign $lower xmin ymin
@@ -53,7 +53,7 @@ proc write_bulk_reference {target output} {
         for {set x [expr {$xmin + $width}]} {$x < $xmax - $width} {set x [expr {$x + $width}]} {
             for {set y [expr {$ymin + $width}]} {$y < $ymax - $width} {set y [expr {$y + $width}]} {
                 # The helper declares ymin before xmin. Keep each origin on its intended axis.
-                puts $out [get_count_with_area $area $y $x "($target) and ($leaflet)" top 0 $stop 2]
+                puts $out [get_count_with_area $area $y $x "($target) and ($leaflet)" top 0 $stop 1]
             }
         }
     }
@@ -75,12 +75,12 @@ proc run_bulk_test {directory output} {
     $protein delete
     set target "resname CDL1"
     set params(end_frame) 10
-    set params(leaflet_sorting_algorithm) 1
+    set params(leaflet_sorting_algorithm) 0
     for {set f 0} {$f <= $params(end_frame)} {incr f} {
-        frame_leaflet_assignment $target "" "" $f $f
+        frame_leaflet_assignment $target "name GL0" "name C5A1 C5B1 C5A2 C5B2" $f $f
     }
     exportCoordinates [molinfo top] "($target) or name PO4" $output -first 0 -last 10
-    write_bulk_reference $target "$output.out"
+    write_bulk_reference "($target) and name GL0" "$output.out"
     mol delete top
 }
 
@@ -99,7 +99,6 @@ proc load_and_run_test {trajpath groname xtcname config home} {
 			-first $params(start_frame) -last $params(end_frame) -stride $params(dt) \
 			-user_fields on
 		export_leaflet_reference [lindex $params(atomsels) 0] "$::env(DTA_TEST_BUNDLE)-leaflets"
-		puts "Coordinate export succeeded"
 	}
 	mol delete top
 	cd $home
@@ -111,8 +110,9 @@ if {[catch {
 	set path [file normalize [file join $scriptDir "MD_files/rep1/test_vals"]]
 	load_and_run_test $path ../example.gro ../example.xtc ${path}/../config_for_regr_test.tcl $scriptDir
     set bulkDir [file join $scriptDir MD_files PC_CL_bulk]
-    if {[info exists ::env(DTA_TEST_BUNDLE)] && [file isdirectory $bulkDir]} {
+    if {[info exists ::env(DTA_TEST_BUNDLE)]} {
         run_bulk_test $bulkDir "$::env(DTA_TEST_BUNDLE)-bulk"
+        puts "Coordinate export succeeded"
     }
 } err opts]} {
 	puts stderr "Tcl script failed inside VMD:"
