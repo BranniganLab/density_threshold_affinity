@@ -4,7 +4,7 @@ import numpy as np
 import pytest
 
 from dta.utils import calculate_dG
-from dta import DensityResult, SimulationData, SimulationRecord, Site, SiteOccupancy
+from dta import DensityResult, SimulationData, SimulationRecord, Site, SiteOccupancy, SymmetricSite
 from dta.bin_logic import BinAssignments, PolarBinGrid
 
 
@@ -249,3 +249,15 @@ def test_predict_accessible_area_can_use_histogram_means(site):
     assert occupancy.predict_accessible_area(100.0, mode=False) == pytest.approx(125.0)
 
 
+
+
+def test_export_site_counts(measurements, tmp_path):
+    """Write one row per site without pooling symmetric subunits."""
+    site, first, _ = measurements
+    path = tmp_path / "counts.dat"
+    SiteOccupancy(site, first).to_dat_file(path)
+    assert path.read_text(encoding="utf-8") == "0 1 2 3 2 1 2 3\n"
+
+    symmetric = SymmetricSite(symmetry=2, base_site=site)
+    SiteOccupancy(symmetric, first).to_dat_file(path)
+    assert path.read_text(encoding="utf-8") == "0 1 2 3 2 1 2 3\n3 2 1 0 1 2 1 0\n"

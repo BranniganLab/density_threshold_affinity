@@ -9,8 +9,9 @@ import numpy as np
 import pytest
 from pathlib import Path
 
-from dta.density import DensityResult, parse_tcl_dat_file, aggregate_density_maps, load_replica_counts
+from dta.density import DensityResult, aggregate_density_maps, load_replica_counts
 from dta.Site import Site
+from dta.bulk import BulkOccupancy
 from dta.SymmetricSite import SymmetricSite
 from dta.SiteAcrossReplicas import SiteAcrossReplicas
 
@@ -37,10 +38,29 @@ def analyze_sample_outputs():
     symm_site_across_replicas_1 = SiteAcrossReplicas(replica_counts_list, base_site=symm_site1, temperature=320)
 
     bulk_counts_path = bulk_system_root_path.joinpath(f"{system_name}_counts_96.out")
-    bulk_counts_list, _, _ = parse_tcl_dat_file(bulk_counts_path, bulk=True)
-    symm_site_across_replicas_1.update_bulk_counts_histogram(bulk_counts_list)
+    bulk = BulkOccupancy.from_dat_file(bulk_counts_path)
+    symm_site_across_replicas_1.update_bulk_counts_histogram(bulk)
 
     return symm_site_across_replicas_1
+
+
+@pytest.mark.parametrize("filename", [
+    "PC_CL_bulk/CL_counts_85.out",
+    "PC_CL_bulk/CL_counts_96.out",
+    "DPPC_bulk/DPPC_counts_85.out",
+    "DPPC_bulk/DPPC_counts_96.out",
+    "DPPC_bulk/DPPC_counts_174.out",
+])
+def test_saved_bulk_counts(filename, tmp_path):
+    """Check every saved count, the pooled histogram and the exported row layout."""
+    path = Path(__file__).parent / "sample_tcl_outputs" / filename
+    expected = np.loadtxt(path, dtype=int, ndmin=2)
+    bulk = BulkOccupancy.from_dat_file(path)
+    np.testing.assert_array_equal(bulk.counts, expected.ravel())
+    np.testing.assert_array_equal(bulk.counts_histogram, np.bincount(expected.ravel()))
+    exported = tmp_path / path.name
+    bulk.to_dat_file(exported)
+    np.testing.assert_array_equal(np.loadtxt(exported, dtype=int, ndmin=2), expected)
 
 
 def test_occupancy_reproduces_legacy_affinity():
@@ -48,6 +68,7 @@ def test_occupancy_reproduces_legacy_affinity():
     ensemble = analyze_sample_outputs()
     assert ensemble.dG == pytest.approx(-1.4472874536818277, rel=1e-9)
     assert ensemble.dG_std == pytest.approx(0.07304871818391726, rel=1e-9)
+    np.testing.assert_array_equal(ensemble.bulk_counts_histogram, [63020, 4495, 84, 1])
     assert ensemble.n_peak == 0
     expected = [
         [-1.1085786361118695, -1.132921347968383, -1.6735459870500102,
@@ -67,7 +88,7 @@ def test_density_results_match_raw_counts():
     results = [DensityResult.from_dat_file(root / "PC_CL" / rep / "CL.low.dat")
                for rep in ("rep1", "rep2")]
     measured = SiteAcrossReplicas(results, reference.base_site, temperature=320)
-    bulk, _, _ = parse_tcl_dat_file(root / "PC_CL_bulk" / "CL_counts_96.out", bulk=True)
+    bulk = BulkOccupancy.from_dat_file(root / "PC_CL_bulk" / "CL_counts_96.out")
     measured.update_bulk_counts_histogram(bulk)
 
     for actual, expected in zip(measured, reference, strict=True):
