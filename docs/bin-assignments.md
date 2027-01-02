@@ -21,6 +21,20 @@ optional `atom_indices` constructor argument selects rows of the coordinate
 array. VMD atom numbers may differ from those positions after export.
 Pass all reduction inputs in assigned column order.
 
+With a loaded simulation, pass a `BeadSelection` directly. DTA resolves
+the criteria against the simulation's atom table in exported row order.
+
+```python
+from dta import BeadSelection, DensityResult
+
+marker = BeadSelection(resname="CDL1", name="GL0")
+assigned = BinAssignments(grid, data, marker)
+result = DensityResult(data, assigned, marker, leaflet_id=2, leaflets=labels)
+```
+
+Here `labels` contains the leaflet assignments for the selected lipids.
+Omit the marker from `BinAssignments(grid, data)` to bin every exported atom.
+
 ## Change the selection without reassigning bins
 
 For a loaded simulation `data`, each distinct `(resname, resid)` pair gets

@@ -6,6 +6,7 @@ import numpy as np
 import pytest
 
 from dta import BeadSelection, SimulationData, SimulationRecord
+from dta.bin_logic import BinAssignments, PolarBinGrid
 
 
 def simulation(rows):
@@ -51,3 +52,20 @@ def test_invalid_criteria():
     del data.atom_properties["resid"]
     with pytest.raises(ValueError, match="resid"):
         BeadSelection(resid=1).apply(data)
+
+
+def test_bin_selection():
+    """Match explicit atom rows, preserving the export order and bin identities."""
+    data = simulation([4, 2, 0, 3])
+    data.coordinates[0, :, 0] = [0.5, 1.5, -1.5, -0.5]
+    marker = BeadSelection(resname="PC", name="PO4")
+    grid = PolarBinGrid(0, 2, 2, 4)
+    expected = BinAssignments(grid, data.coordinates, np.array([0, 2]))
+    for actual in (BinAssignments(grid, data, marker), BinAssignments(grid, data, selection=marker)):
+        np.testing.assert_array_equal(actual.atom_indices, expected.atom_indices)
+        np.testing.assert_array_equal(actual.bin_ids, expected.bin_ids)
+    np.testing.assert_array_equal(BinAssignments(grid, data).atom_indices, np.arange(4))
+    with pytest.raises(TypeError, match="SimulationData"):
+        BinAssignments(grid, data.coordinates, marker)
+    with pytest.raises(ValueError, match="either"):
+        BinAssignments(grid, data, np.array([0]), selection=marker)
