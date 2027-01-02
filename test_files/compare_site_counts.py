@@ -145,7 +145,8 @@ def test_python_leaflet_sorters(sorted_trajectory):
 def test_affinity_with_saved_bulk_counts(sorted_trajectory):
     """Always check the site workflow against the saved protein-free PC/CL counts."""
     path = Path(__file__).parent / "sample_tcl_outputs" / "PC_CL_bulk" / "CL_counts_96.out"
-    check_affinity(sorted_trajectory, path, BulkOccupancy.from_dat_file(path))
+    bulk = BulkOccupancy.from_dat_file(path)
+    check_affinity(sorted_trajectory, bulk)
 
 
 def test_bulk_to_affinity(sorted_trajectory, tmp_path):
@@ -162,12 +163,12 @@ def test_bulk_to_affinity(sorted_trajectory, tmp_path):
     grid = BulkOccupancy.grid_for_area(data, area=96, frame=-1)
     bulk = BulkOccupancy(data, grid, target & (names == "GL0"), leaflets=labels)
     path = Path(os.environ["DTA_TEST_BUNDLE"] + "-bulk.out")
-    traces = np.loadtxt(path, dtype=int, ndmin=2)
-    assert traces.shape == (2 * grid.n_bins, 11)
+    vmd_bulk = BulkOccupancy.from_dat_file(path)
+    traces = vmd_bulk.counts.reshape(2 * grid.n_bins, 11)
     expected = traces.reshape(2, grid.n_bins, 11).transpose(2, 0, 1)
     np.testing.assert_array_equal(bulk.frame_indices, np.arange(11))
     np.testing.assert_array_equal(bulk.counts, expected)
-    histogram = np.bincount(traces.ravel())
+    histogram = vmd_bulk.counts_histogram
     np.testing.assert_array_equal(bulk.counts_histogram, histogram)
     assert histogram[0] > 0 and histogram[1:].sum() > 0
 
@@ -178,15 +179,17 @@ def test_bulk_to_affinity(sorted_trajectory, tmp_path):
         result = bulk if area == 96 else BulkOccupancy(
             data, patches, target & (names == "GL0"), leaflets=labels
         )
-        legacy = np.loadtxt(saved_dir / f"CL_counts_{area}.out", dtype=int)
+        legacy = BulkOccupancy.from_dat_file(saved_dir / f"CL_counts_{area}.out")
         exported = tmp_path / f"CL_counts_{area}.out"
         result.to_dat_file(exported)
-        np.testing.assert_array_equal(np.loadtxt(exported, dtype=int)[:, :10], legacy[:, 15:25])
+        written = BulkOccupancy.from_dat_file(exported)
+        np.testing.assert_array_equal(written.counts.reshape(-1, 11)[:, :10],
+                                      legacy.counts.reshape(-1, 50)[:, 15:25])
 
-    check_affinity(sorted_trajectory, path, bulk)
+    check_affinity(sorted_trajectory, bulk, reference_bulk=vmd_bulk)
 
 
-def check_affinity(sorted_trajectory, path, bulk):
+def check_affinity(sorted_trajectory, bulk, *, reference_bulk=None):
     """Compare the legacy files and the coordinate workflow on the inner M1-M4 site."""
     data, target, local, _ = sorted_trajectory
     output = Path(__file__).parent / "MD_files" / "rep1" / "test_vals"
@@ -197,7 +200,7 @@ def check_affinity(sorted_trajectory, path, bulk):
     base.bin_coords = [(5, t) for t in range(13, 24)] + [(6, t) for t in range(18, 24)]
     sites = SymmetricSite(symmetry=5, base_site=base)
     reference = SiteOccupancy(sites, original, temperature=320)
-    reference.update_bulk_counts_histogram(parse_tcl_dat_file(path, bulk=True)[0])
+    reference.update_bulk_counts_histogram(bulk if reference_bulk is None else reference_bulk)
     measured = SiteOccupancy(sites, calculated, temperature=320)
     measured.update_bulk_counts_histogram(bulk)
     for actual, legacy in zip(measured.occupancies, reference.occupancies, strict=True):
