@@ -1,5 +1,6 @@
 """Reusable site geometry and selection-specific occupancy measurements."""
 from __future__ import annotations
+from pathlib import Path
 from typing import TYPE_CHECKING, Literal
 import numpy as np
 from dta.utils import calculate_hist_mode, calculate_hist_mean, calculate_dG, aggregate_site_counts_histograms
@@ -370,6 +371,14 @@ class SiteOccupancy(_OccupancyStatistics):
         self.site_counts_over_time = selected.sum(axis=1)
         self.site_counts_over_time.setflags(write=False)
         self._site_counts_histogram = np.bincount(self.site_counts_over_time)
+
+    def to_dat_file(self, filepath: str | Path) -> None:
+        """Write integer bead counts, replacing any existing file.
+
+        Columns follow frame order. A single site occupies one row and a
+        symmetric site has one row per subunit in rotation order.
+        """
+        np.savetxt(filepath, np.atleast_2d(self.site_counts_over_time), fmt="%d")
 
     def identify_visitors(self, data: SimulationData, assignments: BinAssignments) -> None:
         """Record molecular membership using the original density inputs.

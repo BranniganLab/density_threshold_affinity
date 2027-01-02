@@ -285,6 +285,17 @@ bulk histogram without pooling extra copies. The caller chooses a matching
 reference. For legacy files, `BulkOccupancy.from_dat_file("CL_counts_96.out")`
 loads flat samples without inferring grid geometry or frame identities.
 
+Use `bulk.to_dat_file("CL_counts_96.out")` to write the raw counts in Tcl
+format. This replaces the destination file. Each row contains one patch's
+counts across sampled frames, outer leaflet first and x varying fastest.
+Imported files retain their original row layout. The file contains no grid,
+selection or frame metadata.
+
+Use `occupancy.to_dat_file("site_counts.dat")` for a headerless table of
+site bead counts. Each column is a frame. A single site produces one row,
+and a symmetric site produces one row per subunit in rotation order.
+This replaces the destination file. It contains no grid or bulk reference.
+
 ## Identify the molecules that visited a site
 
 Keep the simulation and bin assignments used to build the density result.

@@ -148,7 +148,7 @@ def test_affinity_with_saved_bulk_counts(sorted_trajectory):
     check_affinity(sorted_trajectory, path, BulkOccupancy.from_dat_file(path))
 
 
-def test_bulk_to_affinity(sorted_trajectory):
+def test_bulk_to_affinity(sorted_trajectory, tmp_path):
     """Use only the separate protein-free PC/CL trajectory for bulk sampling."""
     root = Path(os.environ["DTA_TEST_BUNDLE"] + "-bulk")
     data = load_simulation(read_coordinate_export(root / "coordinate_export.json"))
@@ -172,7 +172,6 @@ def test_bulk_to_affinity(sorted_trajectory):
     assert histogram[0] > 0 and histogram[1:].sum() > 0
 
     # Original XTC frames 651, 661, ..., 741 are saved columns 15 through 24.
-    # Legacy files iterate x fastest. Only transpose for this file comparison.
     saved_dir = Path(__file__).parent / "sample_tcl_outputs" / "PC_CL_bulk"
     for area in (96, 85):
         patches = BulkOccupancy.grid_for_area(data, area=area, frame=-1)
@@ -180,8 +179,9 @@ def test_bulk_to_affinity(sorted_trajectory):
             data, patches, target & (names == "GL0"), leaflets=labels
         )
         legacy = np.loadtxt(saved_dir / f"CL_counts_{area}.out", dtype=int)
-        rows = result.counts.reshape(11, 2, *patches.shape).transpose(1, 3, 2, 0)
-        np.testing.assert_array_equal(rows.reshape(-1, 11)[:, :10], legacy[:, 15:25])
+        exported = tmp_path / f"CL_counts_{area}.out"
+        result.to_dat_file(exported)
+        np.testing.assert_array_equal(np.loadtxt(exported, dtype=int)[:, :10], legacy[:, 15:25])
 
     check_affinity(sorted_trajectory, path, bulk)
 

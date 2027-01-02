@@ -52,7 +52,7 @@ def data():
     )
 
 
-def test_bulk_patches(data):
+def test_bulk_patches(data, tmp_path):
     """Exclude edge and outside beads. Pool both leaflets and preserve empty patches."""
     grid = BulkOccupancy.grid_for_area(data, 4)
     assert grid == CartesianBinGrid(2, 6, 12, 14, 2, 1)
@@ -63,6 +63,12 @@ def test_bulk_patches(data):
     np.testing.assert_array_equal(bulk.counts, [[[2, 0], [0, 1]], [[0, 1], [1, 1]]])
     np.testing.assert_array_equal(bulk.counts_histogram, [3, 4, 1])
     assert bulk.n_peak == 1
+
+    path = tmp_path / "sampled.out"
+    bulk.to_dat_file(path)
+    assert path.read_text(encoding="utf-8") == "2 0\n0 1\n0 1\n1 1\n"
+    restored = BulkOccupancy.from_dat_file(path)
+    np.testing.assert_array_equal(restored.counts_histogram, bulk.counts_histogram)
     assert not bulk.counts.flags.writeable
     assert not bulk.counts_histogram.flags.writeable
 
@@ -104,6 +110,9 @@ def test_bulk_file(tmp_path):
     bulk = BulkOccupancy.from_dat_file(path)
     np.testing.assert_array_equal(bulk.counts_histogram, [3, 1, 2])
     assert bulk.grid is None and bulk.frame_indices is None
+    copy = tmp_path / "copy.dat"
+    bulk.to_dat_file(copy)
+    assert copy.read_bytes() == path.read_bytes()
     path.write_text("0 1.5", encoding="utf-8")
     with pytest.raises(ValueError, match="integer"):
         BulkOccupancy.from_dat_file(path)

@@ -87,14 +87,30 @@ class BulkOccupancy:
     @classmethod
     def from_dat_file(cls, filepath: str | Path) -> BulkOccupancy:
         """Load pooled Tcl counts without inferring unavailable grid or frame metadata."""
-        counts = np.loadtxt(filepath, ndmin=1).ravel()
+        counts = np.loadtxt(filepath, ndmin=2)
         if (not counts.size or not np.isfinite(counts).all() or np.any(counts < 0)
                 or np.any(counts != np.floor(counts))):
             raise ValueError("Expected nonempty nonnegative integer bulk counts.")
         result = cls.__new__(cls)
         result.record = result.grid = result.selection = result.frame_indices = None
-        result._set_counts(counts.astype(np.intp))
+        result._file_shape = counts.shape
+        result._set_counts(counts.astype(np.intp).ravel())
         return result
+
+    def to_dat_file(self, filepath: str | Path) -> None:
+        """Write Tcl-compatible integer counts, replacing any existing file.
+
+        Each row is a patch trace across sampled frames. Outer rows precede
+        inner rows, with x varying fastest within each leaflet. Imported
+        counts retain their original row and column layout.
+        """
+        if self.grid is None:
+            rows = self.counts.reshape(self._file_shape)
+        else:
+            frames = len(self.counts)
+            patches = self.counts.reshape(frames, 2, *self.grid.shape)
+            rows = patches.transpose(1, 3, 2, 0).reshape(-1, frames)
+        np.savetxt(filepath, rows, fmt="%d")
 
     def _set_counts(self, counts: np.ndarray) -> None:
         """Pool once so multiple sites can share the same reference histogram."""
