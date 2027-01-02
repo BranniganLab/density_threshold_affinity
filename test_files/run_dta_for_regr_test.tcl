@@ -1,9 +1,9 @@
-set scriptDir [file dirname [file normalize [info script]]]
-set DTA_path [file normalize [file join $scriptDir "../TCL/polarDensity_for_DTA.tcl"]]
+set regressionDir [file normalize [file dirname [info script]]]
+set DTA_path [file normalize [file join $regressionDir "../TCL/polarDensity_for_DTA.tcl"]]
 source $DTA_path
 if {[info exists ::env(DTA_TEST_BUNDLE)]} {
-    source [file join $scriptDir ../TCL/export_coordinates.tcl]
-    source [file join $scriptDir ../accessible_area/utilities/TCL/get_counts.tcl]
+    source [file join $regressionDir ../TCL/export_coordinates.tcl]
+    source [file join $regressionDir ../accessible_area/utilities/TCL/get_counts.tcl]
 }
 
 
@@ -107,9 +107,9 @@ proc load_and_run_test {trajpath groname xtcname config home} {
 ;# Put your tests below
 if {[catch {
 	;# ELIC in 95% POPC 5% Cardiolipin membrane
-	set path [file normalize [file join $scriptDir "MD_files/rep1/test_vals"]]
-	load_and_run_test $path ../example.gro ../example.xtc ${path}/../config_for_regr_test.tcl $scriptDir
-    set bulkDir [file join $scriptDir MD_files PC_CL_bulk]
+	set path [file normalize [file join $regressionDir "MD_files/rep1/test_vals"]]
+	load_and_run_test $path ../example.gro ../example.xtc ${path}/../config_for_regr_test.tcl $regressionDir
+    set bulkDir [file join $regressionDir MD_files PC_CL_bulk]
     if {[info exists ::env(DTA_TEST_BUNDLE)]} {
         run_bulk_test $bulkDir "$::env(DTA_TEST_BUNDLE)-bulk"
         puts "Coordinate export succeeded"
